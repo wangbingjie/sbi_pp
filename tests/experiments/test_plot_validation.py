@@ -14,6 +14,10 @@ tests for the statistics in plot_validation.py
   truth, with padding, but not rare outlier draws; a dimension with no spread still gets a nonzero range
 - test_overlay_corner_all_parameters: an 18-parameter overlay draws an 18 x 18 grid, even with a
   constant parameter, and ignores non-finite chains
+- test_overlay_corner_legend_uses_leg_sz: the legend font follows LEG_SZ
+- test_overlay_corner_no_finite_chain_returns_none: with no finite chain there is no figure, not a crash
+- test_load_mode_aligns_inputs_with_objects: mc inputs saved for the first nsave objects of each chunk
+  sit at their own object's row, nan elsewhere, and only those rows are marked saved
 
 usage:
     python -m pytest tests/
@@ -89,3 +93,30 @@ def test_overlay_corner_all_parameters():
 def test_bands_match_training_order():
     assert [bb.lower() for bb in pv.BANDS] == TRAINING_BANDS
     assert pv.WAVE_UM[TRAINING_BANDS.index('f150w')] < pv.WAVE_UM[TRAINING_BANDS.index('f160w')]
+
+
+def test_overlay_corner_legend_uses_leg_sz():
+    chain = np.random.default_rng(0).normal(size=(300, 3))
+    fig = pv.overlay_corner({'clean': chain}, np.zeros(3), {'clean': 'k'}, {'clean': 'a'})
+    assert all(tt.get_fontsize() == pv.LEG_SZ for tt in fig.legends[0].get_texts())
+
+
+def test_overlay_corner_no_finite_chain_returns_none():
+    chains = {'clean': np.full((300, 3), np.nan), 'equal': np.full((300, 3), np.nan)}
+    assert pv.overlay_corner(chains, np.zeros(3), {'clean': 'k', 'equal': 'C0'},
+                             {'clean': 'a', 'equal': 'b'}) is None
+
+
+def test_load_mode_aligns_inputs_with_objects(tmp_path):
+    nobj, nsave, nmc, ncol = 3, 2, 4, 6
+    for cc in range(2):
+        theta = np.arange(nobj)[:, None] + 10.0 * cc
+        inputs = np.stack([np.full((nmc, ncol), 10.0 * cc + jj) for jj in range(nsave)])
+        np.savez(tmp_path / f'noisy_chunk{cc}.npz', index=np.arange(nobj) + nobj * cc, mode='noisy',
+                 theta=theta, inputs_equal=inputs, chain_equal=np.zeros((nobj, 5, 1)))
+    run = pv.load_mode(str(tmp_path), 'noisy')
+    assert run['inputs_equal'].shape == (2 * nobj, nmc, ncol)
+    assert list(run['saved']) == [True, True, False, True, True, False]
+    for row in np.where(run['saved'])[0]:
+        assert np.all(run['inputs_equal'][row] == run['theta'][row, 0])
+    assert np.all(np.isnan(run['inputs_equal'][~run['saved']]))

@@ -184,7 +184,7 @@ def mc_posterior(draw_inputs, hatp_x_y, run_params):
         used.extend(xs[done])
         if run_params['verbose'] and not done.all():
             print(f'{np.sum(~done)} mc inputs timed out; drawing replacements')
-        if (time.time() - st) / 60 > run_params['tmax_all']:
+        if len(ave_theta) < nmc and (time.time() - st) / 60 > run_params['tmax_all']:
             return ave_theta, np.reshape(used, (-1, xs.shape[1])), True, len(ave_theta)
     return ave_theta, np.array(used), False, nmc
 

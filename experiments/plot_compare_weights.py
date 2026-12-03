@@ -10,6 +10,8 @@ diagnostic figures for the estimator comparison written by compare_weights.py
 - plot_errors: shows |posterior median - truth| and 95% coverage against the inflation factor
 - plot_ranks: shows the rank (pit) histograms of the truth, per estimator and inflation
 - finish: applies the house style and saves to figs/weights when savefig is true
+- estimators: returns the estimators that have scores in a run
+- main: reads every inflation run and makes all figures
 
 usage:
     python experiments/plot_compare_weights.py --runs results/weights --savefig [--figdir figs/weights]
@@ -92,7 +94,8 @@ def plot_corner(posteriors, index, inflate):
     keys = [kk for kk in ['clean', 'equal', 'joint', 'resampled'] if f'samples_{kk}' in posteriors]
     chains = {kk: posteriors[f'samples_{kk}'][index] for kk in keys}
     fig = overlay_corner(chains, posteriors['theta'][index], color_dict, label_dict, color_dict['truth'])
-    finish(fig, f'corner_inflate{inflate}_obj{index}')
+    if fig is not None:
+        finish(fig, f'corner_inflate{inflate}_obj{index}')
 
 
 def plot_sed(posteriors, index, inflate):

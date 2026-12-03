@@ -3,7 +3,8 @@ r'''
 plot_validation.py
 wang+23-style figures and statistics for the test-set runs of run_validation.py
 ===============================================================================
-- load_mode: reads {mode}_chunk*.npz and concatenates them
+- load_mode: reads {mode}_chunk*.npz and concatenates them; mc inputs (saved for the first nsave objects
+  of each chunk) are placed at their object's row, nan elsewhere, and 'saved' marks those rows
 - paper_stats: returns nmad = 1.48 median|dz|, outlier fraction (|dz| > 0.15), and mbe = mean(dz),
   dz = (z_phot - z_true) / (1 + z_true), as defined in wang+23 (baseline sbi section)
 - delta_med: returns (posterior median - truth) / ((p84 - p16) / 2), per object and parameter
@@ -11,14 +12,20 @@ wang+23-style figures and statistics for the test-set runs of run_validation.py
 - pit: returns the fraction of posterior draws below the truth, per object and parameter
 - plot_deltas: histograms of delta_med and delta_sigma per mode (wang+23 fig. 4 analog)
 - plot_pp: p-p plot of the redshift pit per mode (wang+23 fig. 2b analog)
-- plot_zz: posterior median redshift against the truth per mode (wang+23 fig. 2c analog)
+- plot_zz: posterior median redshift against the truth per mode (wang+23 fig. 2c analog); statistics
+  are in print_table
 - plot_sed: photometry, mc draws of the perturbed bands, and the nearest-neighbor best-fit sed
   for one object (wang+23 fig. 1 analog, in photometry only; no forward model is run)
 - corner_ranges: returns a padded (low, high) per parameter spanning the 0.5-99.5 percentiles of the
   pooled chains and the truth
-- overlay_corner: returns a corner figure of all parameters, one color per chain, with the truth
+- overlay_corner: returns a corner figure of all parameters, one color per chain, with the truth;
+  None when no chain is finite
 - plot_corner: overlays the posteriors of every estimator for one object, all parameters, with the truth
 - finish: applies the house style and saves to figs/validation when savefig is true
+- present: returns the estimators that have chains in a run
+- print_table: prints nmad, outlier fraction, mbe, |delta_med|, delta_sigma, success rate, and run time
+  per mode and estimator (the z-z statistics go here, not on the panels)
+- main: reads every mode, prints the table, and makes all figures
 
 the band pivot wavelengths are approximate; the band order is that of the training set: filternames in create_sed_pbeta.py and create_full_h5.ipynb
 (github.com/wangbingjie/sbi_uncover, branch apjl), with f150w before f160w.
@@ -92,9 +99,17 @@ def load_mode(run_dir, mode):
         return None
     runs = [np.load(ff) for ff in files]
     keys = [kk for kk in runs[0].files if runs[0][kk].ndim > 0]
-    run = {}
-    for kk in keys:
-        parts = [rr[kk] for rr in runs if kk in rr.files]
+    nobj = [len(rr['theta']) for rr in runs]
+    run = {kk: np.concatenate([rr[kk] for rr in runs if kk in rr.files])
+           for kk in keys if not kk.startswith('inputs_')}
+    # mc inputs are saved for the first nsave objects of each chunk; place them at their object's row
+    run['saved'] = np.concatenate([np.arange(nn) < len(rr['inputs_equal']) for nn, rr in zip(nobj, runs)])
+    for kk in [kk for kk in keys if kk.startswith('inputs_')]:
+        parts = []
+        for nn, rr in zip(nobj, runs):
+            block = np.full((nn,) + rr[kk].shape[1:], np.nan)
+            block[:len(rr[kk])] = rr[kk]
+            parts.append(block)
         run[kk] = np.concatenate(parts)
     return run
 
@@ -206,12 +221,7 @@ def plot_zz(runs):
                 ax.set_visible(False)
                 continue
             med = np.nanmedian(run[f'chain_{kk}'][:, :, 0], axis=1)
-            stats = paper_stats(med, z_true)
             ax.plot(z_true, med, 'o', ms=4.2, color=color_dict[kk], mec='k', mew=0.7, alpha=0.8, zorder=9)
-            ax.text(0.04, 0.96, fr"$\sigma_{{\rm NMAD}}={stats['nmad']:.3f}$" + '\n' +
-                    fr"$f_{{\rm out}}={stats['outlier']:.2f}$", transform=ax.transAxes, va='top',
-                    fontsize=ANNOT_SZ + 2, zorder=13,
-                    bbox=dict(boxstyle='round,pad=0.20', fc='white', ec='none', alpha=0.85))
         axes[-1, jj].set_xlabel(r'$z_{\rm true}$' + '\n' + MODE_LABELS[mode], fontsize=LABEL_SZ - 2)
     for ii, kk in enumerate(keys):
         axes[ii, 0].set_ylabel(label_dict[kk] + '\n' + r'$z_{\rm phot}$', fontsize=LABEL_SZ - 2)
@@ -275,6 +285,8 @@ def corner_ranges(chains, truth, pad=0.05, tail=0.5):
 
 def overlay_corner(chains, truth, colors, labels, truth_color='k'):
     keys = [kk for kk, cc in chains.items() if np.all(np.isfinite(cc))]
+    if not keys:
+        return None
     ndim = chains[keys[0]].shape[1]
     ranges = corner_ranges([chains[kk] for kk in keys], truth)
     fig = None
@@ -290,14 +302,15 @@ def overlay_corner(chains, truth, colors, labels, truth_color='k'):
     handles.append(mpl.lines.Line2D([], [], color=truth_color, lw=1.5, label='truth'))
     fig.set_size_inches(CORNER_IN_PER_PARAM * ndim, CORNER_IN_PER_PARAM * ndim)
     fig.legend(handles=handles, loc='upper right', bbox_to_anchor=(0.98, 0.98), frameon=False,
-               fontsize=LABEL_SZ + 4)
+               fontsize=LEG_SZ)
     return fig
 
 
 def plot_corner(run, mode, index):
     chains = {kk: run[f'chain_{kk}'][index] for kk in present(run)}
     fig = overlay_corner(chains, run['theta'][index], color_dict, label_dict, color_dict['truth'])
-    finish(fig, f'corner_{mode}_obj{index}')
+    if fig is not None:
+        finish(fig, f'corner_{mode}_obj{index}')
 
 
 def print_table(runs):
@@ -336,7 +349,7 @@ def main():
     for mode, run in runs.items():
         if run is None:
             continue
-        for index in range(len(run['inputs_equal'])):
+        for index in np.where(run['saved'])[0]:
             plot_sed(run, mode, index)
             plot_corner(run, mode, index)
 

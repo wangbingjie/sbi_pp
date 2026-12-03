@@ -15,12 +15,15 @@ p(x*) is a density over the magnitudes only, fit by an unconditional flow on y_t
 - effective_sample_size: returns the kish effective sample size of a set of log weights
 - weighted_rank: returns the weighted fraction of posterior samples below the truth, per parameter
 - weighted_median: returns the weighted posterior median, per parameter
+- weighted_std: returns the weighted posterior standard deviation, per parameter
 - make_noisy_obs: inflates the uncertainty of chosen bands and adds the matching extra noise
 - make_missing_obs: blanks chosen bands
 - draw_inputs: returns m sbi++ inputs and their log weights for one observation
 - draw_resampled_inputs: returns m inputs resampled from a truncated-gaussian pool by p(x*), and the unique count
 - equal_weight_samples: returns equally weighted posterior samples drawn from a weighted mixture
 - score_object: returns log q(theta_true), ranks, widths, and median errors for one estimator
+- summarize: prints mean and median log q, 68% and 95% coverage, median width ratio, and median ess
+  of one estimator; for the resampled estimator the ess column is the number of distinct mc inputs
 - main: reads the model and data, scores every estimator, prints a table, saves per-object results
 
 usage:

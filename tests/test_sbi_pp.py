@@ -41,6 +41,8 @@ regression tests for model loading and every sbi++ branch under current sbi
 - test_mc_posterior_stuck_input_is_replaced: an input with no draws inside the prior is dropped after
   about tmax_per_obj and replaced; the object neither times out nor loses an input
 - test_mc_posterior_respects_tmax_all: with every input stuck, the run stops near tmax_all and flags it
+- test_mc_posterior_complete_batch_past_tmax_all_is_not_timeout: a batch that finishes every input
+  after tmax_all is not flagged as a timeout
 - test_mcnoise_joint_low_ess_flags_failure: a degenerate joint pool gives use_res = 0
 - test_missing_and_noisy_joint_low_ess_flags_failure: same for missing and noisy bands together
 - test_weighted_draw_inputs_ess_threshold: the ess check follows min_ess, default MIN_ESS
@@ -607,6 +609,20 @@ def test_mc_posterior_respects_tmax_all(legacy, monkeypatch):
         dict(RUN_PARAMS, nmc=3, tmax_per_obj=10.0, tmax_all=0.02))
     assert timeout_flag and cnt == 0 and len(ave_theta) == 0 and inputs.shape == (0, 2 * NBANDS)
     assert time.time() - tic < 2.5
+
+
+def test_mc_posterior_complete_batch_past_tmax_all_is_not_timeout(legacy, monkeypatch):
+    record = batch_recorder([])
+
+    def slow_but_complete(*args, **kwargs):
+        time.sleep(1.5)
+        return record(*args, **kwargs)
+
+    monkeypatch.setattr(sbi_pp, 'draw_posterior_batch', slow_but_complete)
+    ave_theta, _, timeout_flag, cnt = sbi_pp.mc_posterior(
+        lambda nn: np.tile(legacy['y_train'][1], (nn, 1)), legacy['posterior'],
+        dict(RUN_PARAMS, nmc=3, tmax_all=0.02))
+    assert not timeout_flag and cnt == 3 and len(ave_theta) == 3
 
 
 def degenerate_density(mags):
