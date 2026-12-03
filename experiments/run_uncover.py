@@ -6,7 +6,8 @@ runs sbi++ with equal weights and with joint resampling on uncover objects with 
 - asinh_mag: converts catalog fluxes (10 njy, zp 28.9) to asinh ab magnitudes with a 35 mag floor,
   returns magnitudes and their errors; nan fluxes stay nan (treated as missing by sbi_pp)
 - select_spec_sample: returns ids, z_spec, fluxes, and errors of use_phot = 1 objects with z_spec > 0
-- fixed_draws: returns a fixed number of rows of a chain, for storage
+- fixed_draws: returns nkeep rows of a chain, for storage; a failed fit (timeout, empty, or non-finite)
+  returns an all-nan (nkeep, ntheta) block, so every object stores the same shape
 - main: runs each object in [start, stop), writes chains and flags to an npz
 
 the band order of the trained model is that of the training set: filternames in create_sed_pbeta.py
@@ -52,9 +53,10 @@ def select_spec_sample(table, bands):
     return np.asarray(table['id'])[keep], z_spec[keep], flux, err
 
 
-def fixed_draws(chain, nkeep, rng):
-    if len(chain) == 0 or not np.all(np.isfinite(chain)):
-        return np.full((nkeep, chain.shape[1] if chain.ndim == 2 else 1), np.nan, dtype=np.float32)
+def fixed_draws(chain, nkeep, ntheta, rng):
+    chain = np.atleast_2d(chain)
+    if chain.shape[1] != ntheta or len(chain) == 0 or not np.all(np.isfinite(chain)):
+        return np.full((nkeep, ntheta), np.nan, dtype=np.float32)
     rows = rng.choice(len(chain), nkeep, replace=len(chain) < nkeep)
     return chain[rows].astype(np.float32)
 
@@ -100,7 +102,7 @@ def main():
             obs = dict(mags=mags[ii].copy(), mags_unc=uncs[ii].copy())
             tic = time.time()
             chain, obs, flags = sbi_pp.sbi_pp(obs=obs, run_params=RUN_PARAMS, sbi_params=dict(sbi_params, **extra))
-            draws = fixed_draws(np.atleast_2d(chain), NKEEP, rng)[:, :3]
+            draws = fixed_draws(chain, NKEEP, x_train.shape[1], rng)[:, :3]
             results[name] = (draws, flags, time.time() - tic)
             if not np.any(obs['noisy_mask']):
                 # no noisy band: the joint option is not used, so both estimators coincide

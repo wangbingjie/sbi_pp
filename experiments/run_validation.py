@@ -99,7 +99,8 @@ def run_object(mags, uncs, mags_bad, uncs_bad, has_noisy, mode, sbi_params, log_
                 chain, obs, flags = sbi_pp.sbi_pp(obs=obs, run_params=RUN_PARAMS,
                                                   sbi_params=dict(sbi_params, **extra))
         inputs = store[-1] if store else np.full((1, 2 * len(mags)), np.nan)
-        out[name] = dict(chain=fixed_draws(np.atleast_2d(chain), NKEEP, rng), use_res=int(flags.get('use_res', 1)),
+        ntheta = sbi_params['hatp_x_y'].prior.event_shape[0]
+        out[name] = dict(chain=fixed_draws(chain, NKEEP, ntheta, rng), use_res=int(flags.get('use_res', 1)),
                          seconds=time.time() - tic, inputs=pad_rows(inputs, RUN_PARAMS['nmc']))
     return out
 

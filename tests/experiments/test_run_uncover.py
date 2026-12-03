@@ -1,7 +1,7 @@
 '''
 ===============================================================================
 test_run_uncover.py
-tests for the catalog conversion in run_uncover.py
+tests for the catalog conversion and chain storage in run_uncover.py
 ===============================================================================
 - test_asinh_mag_matches_pogson_when_bright: bright fluxes give the usual ab magnitude
 - test_asinh_mag_finite_for_negative_flux: negative fluxes give finite magnitudes
@@ -10,6 +10,10 @@ tests for the catalog conversion in run_uncover.py
 - test_select_spec_sample: keeps use_phot = 1 objects with z_spec > 0, bands in the given order
 - test_bands_match_training_order: catalog bands are read in the band order of the training set
 - test_catalog_is_required: the catalog path has no default; running without --catalog fails
+- test_fixed_draws_timeout_keeps_full_width: a timed-out chain (array([nan])) stores as all-nan (nkeep, ntheta)
+- test_fixed_draws_empty_chain_keeps_full_width: an empty chain stores as all-nan (nkeep, ntheta)
+- test_fixed_draws_returns_chain_rows: a good chain returns nkeep of its own rows
+- test_fixed_draws_timeout_stacks_with_normal_chains: failed and good objects stack into one array
 
 usage:
     python -m pytest tests/
@@ -72,3 +76,27 @@ def test_catalog_is_required():
 
 def test_bands_match_training_order():
     assert ut.BANDS == TRAINING_BANDS
+
+
+def test_fixed_draws_timeout_keeps_full_width():
+    draws = ut.fixed_draws(np.atleast_2d(np.array([np.nan])), 5, 18, np.random.default_rng(0))
+    assert draws.shape == (5, 18) and np.all(np.isnan(draws))
+
+
+def test_fixed_draws_empty_chain_keeps_full_width():
+    draws = ut.fixed_draws(np.empty((0, 18)), 5, 18, np.random.default_rng(0))
+    assert draws.shape == (5, 18) and np.all(np.isnan(draws))
+
+
+def test_fixed_draws_returns_chain_rows():
+    chain = np.arange(30.0).reshape(10, 3)
+    draws = ut.fixed_draws(chain, 4, 3, np.random.default_rng(0))
+    assert draws.shape == (4, 3)
+    assert all(any(np.array_equal(row, cc) for cc in chain) for row in draws)
+
+
+def test_fixed_draws_timeout_stacks_with_normal_chains():
+    rng = np.random.default_rng(0)
+    rows = [ut.fixed_draws(np.atleast_2d(np.array([np.nan])), 5, 18, rng),
+            ut.fixed_draws(np.zeros((10, 18)), 5, 18, rng)]
+    assert np.array(rows).shape == (2, 5, 18)
