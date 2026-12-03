@@ -1,0 +1,30 @@
+# ===============================================================================
+# tests.yml
+# runs the test suite on every push and pull request
+# ===============================================================================
+# - installs cpu-only torch, then sbi_pp with the experiment and test extras
+# - installs latex, which the experiment plots use (text.usetex)
+# - runs pytest; the tests use the small model in tests/data, not the zenodo data
+#
+# usage: runs automatically on github
+# ===============================================================================
+name: tests
+
+on: [push, pull_request]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install latex
+        run: sudo apt-get update && sudo apt-get install -y texlive-latex-base texlive-latex-extra cm-super dvipng
+      - name: install sbi_pp
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[experiments,test]"
+      - name: run tests
+        run: python -m pytest -q

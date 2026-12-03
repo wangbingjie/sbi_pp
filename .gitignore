@@ -3,3 +3,10 @@ __pycache__
 
 data/*
 sbi-logs/
+figs/
+results/
+refs/
+uncover/
+.DS_Store
+*.egg-info/
+.pytest_cache/

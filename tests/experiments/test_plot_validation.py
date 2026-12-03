@@ -1,0 +1,122 @@
+'''
+===============================================================================
+test_plot_validation.py
+tests for the statistics in plot_validation.py
+===============================================================================
+- test_paper_stats: nmad, outlier fraction, and mbe follow the definitions in wang+23 (baseline sbi section)
+- test_delta_med: (median - truth) / half the 16-84 width
+- test_delta_sigma: zero for identical posteriors, one for a posterior twice as wide
+- test_pit: fraction of draws below the truth, nan for a nan chain
+- test_bands_match_training_order: band names follow the training set; f150w (1.50 um) sits before
+  f160w (1.54 um), with the wavelengths in the same order
+- test_theta_labels_cover_all_parameters: one label per parameter of the 18-parameter model
+- test_corner_ranges_cover_chains_and_truth: each range spans the bulk of the pooled chains and the
+  truth, with padding, but not rare outlier draws; a dimension with no spread still gets a nonzero range
+- test_overlay_corner_all_parameters: an 18-parameter overlay draws an 18 x 18 grid, even with a
+  constant parameter, and ignores non-finite chains
+- test_overlay_corner_legend_uses_leg_sz: the legend font follows LEG_SZ
+- test_overlay_corner_no_finite_chain_returns_none: with no finite chain there is no figure, not a crash
+- test_load_mode_aligns_inputs_with_objects: mc inputs saved for the first nsave objects of each chunk
+  sit at their own object's row, nan elsewhere, and only those rows are marked saved
+
+usage:
+    python -m pytest tests/
+===============================================================================
+'''
+
+import numpy as np
+import matplotlib
+matplotlib.use('Agg')
+
+import plot_validation as pv
+
+# band order of the training set: filternames in create_sed_pbeta.py and create_full_h5.ipynb,
+# github.com/wangbingjie/sbi_uncover (branch apjl)
+TRAINING_BANDS = ['f435w', 'f606w', 'f814w', 'f105w', 'f125w', 'f140w',
+                  'f150w', 'f160w', 'f200w', 'f277w', 'f356w', 'f444w']
+
+
+def test_paper_stats():
+    z_true = np.array([1.0, 1.0, 1.0, 1.0])
+    z_phot = np.array([1.2, 1.0, 0.8, 2.0])  # dz = 0.1, 0, -0.1, 0.5
+    stats = pv.paper_stats(z_phot, z_true)
+    np.testing.assert_allclose(stats['nmad'], 1.48 * 0.1)
+    np.testing.assert_allclose(stats['outlier'], 0.25)
+    np.testing.assert_allclose(stats['mbe'], 0.125)
+
+
+def test_delta_med():
+    chain = np.random.default_rng(0).normal(1.0, 2.0, size=(1, 200000, 1))
+    np.testing.assert_allclose(pv.delta_med(chain, np.array([[0.0]])), [[0.5]], atol=0.01)
+
+
+def test_delta_sigma():
+    rng = np.random.default_rng(0)
+    ref = rng.normal(0, 1, size=(1, 200000, 1))
+    np.testing.assert_allclose(pv.delta_sigma(ref, ref), [[0.0]])
+    np.testing.assert_allclose(pv.delta_sigma(2 * ref, ref), [[1.0]])
+
+
+def test_pit():
+    chain = np.arange(10.0).reshape(1, 10, 1)
+    np.testing.assert_allclose(pv.pit(chain, np.array([[2.5]])), [[0.3]])
+    assert np.isnan(pv.pit(np.full((1, 10, 1), np.nan), np.array([[2.5]])))[0, 0]
+
+
+def test_theta_labels_cover_all_parameters():
+    assert len(pv.THETA_LABELS) == 18 and len(set(pv.THETA_LABELS)) == 18
+    assert pv.PARAM_LABELS == pv.THETA_LABELS[:3]
+
+
+def test_corner_ranges_cover_chains_and_truth():
+    rng = np.random.default_rng(0)
+    chain = np.column_stack([rng.uniform(0, 1, 10000), np.full(10000, 5.0)])
+    chain[0, 0] = -100.0
+    ranges = pv.corner_ranges([chain, chain + [0.5, 0.0]], np.array([2.0, 5.0]))
+    lo, hi = ranges[0]
+    assert -0.1 < lo < 0.0 and 2.0 < hi < 2.2
+    lo, hi = ranges[1]
+    assert lo < 5.0 < hi
+
+
+def test_overlay_corner_all_parameters():
+    rng = np.random.default_rng(0)
+    chain = rng.normal(size=(300, 18))
+    chain[:, 5] = 1.0
+    chains = {'clean': chain, 'equal': chain + 0.1, 'resampled': np.full((300, 18), np.nan)}
+    fig = pv.overlay_corner(chains, np.zeros(18), {'clean': 'k', 'equal': 'C0', 'resampled': 'C1'},
+                            {'clean': 'a', 'equal': 'b', 'resampled': 'c'})
+    assert len(fig.axes) == 18 * 18
+    assert len(fig.legends[0].get_texts()) == 3
+
+
+def test_bands_match_training_order():
+    assert [bb.lower() for bb in pv.BANDS] == TRAINING_BANDS
+    assert pv.WAVE_UM[TRAINING_BANDS.index('f150w')] < pv.WAVE_UM[TRAINING_BANDS.index('f160w')]
+
+
+def test_overlay_corner_legend_uses_leg_sz():
+    chain = np.random.default_rng(0).normal(size=(300, 3))
+    fig = pv.overlay_corner({'clean': chain}, np.zeros(3), {'clean': 'k'}, {'clean': 'a'})
+    assert all(tt.get_fontsize() == pv.LEG_SZ for tt in fig.legends[0].get_texts())
+
+
+def test_overlay_corner_no_finite_chain_returns_none():
+    chains = {'clean': np.full((300, 3), np.nan), 'equal': np.full((300, 3), np.nan)}
+    assert pv.overlay_corner(chains, np.zeros(3), {'clean': 'k', 'equal': 'C0'},
+                             {'clean': 'a', 'equal': 'b'}) is None
+
+
+def test_load_mode_aligns_inputs_with_objects(tmp_path):
+    nobj, nsave, nmc, ncol = 3, 2, 4, 6
+    for cc in range(2):
+        theta = np.arange(nobj)[:, None] + 10.0 * cc
+        inputs = np.stack([np.full((nmc, ncol), 10.0 * cc + jj) for jj in range(nsave)])
+        np.savez(tmp_path / f'noisy_chunk{cc}.npz', index=np.arange(nobj) + nobj * cc, mode='noisy',
+                 theta=theta, inputs_equal=inputs, chain_equal=np.zeros((nobj, 5, 1)))
+    run = pv.load_mode(str(tmp_path), 'noisy')
+    assert run['inputs_equal'].shape == (2 * nobj, nmc, ncol)
+    assert list(run['saved']) == [True, True, False, True, True, False]
+    for row in np.where(run['saved'])[0]:
+        assert np.all(run['inputs_equal'][row] == run['theta'][row, 0])
+    assert np.all(np.isnan(run['inputs_equal'][~run['saved']]))
