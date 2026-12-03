@@ -1,6 +1,6 @@
 # SBI++
 
-A complete methodology based on simulation-based (likelihood-free) inference that is customized for astronomical applications. Specifically, SBI++ retains the fast inference speed of ∼1 sec for objects in the observational training set distribution, and additionally permits parameter inference outside of the trained noise and data at ~1 min per object.
+A complete methodology based on simulation-based (likelihood-free) inference that is customized for astronomical applications. Specifically, SBI++ retains the fast inference speed of ~1 sec for objects in the observational training set distribution, and additionally permits parameter inference outside of the trained noise and data at ~1 min per object.
 
 This repository contains the following scripts:
 
@@ -10,9 +10,27 @@ This repository contains the following scripts:
 
 * `tutorial.ipynb`, which is a short tutorial showing the workings of SBI++
 
+* `compare_weights.py`, which compares equal-weight and joint-weight Monte Carlo estimators on a validation set
+
+* `plot_compare_weights.py`, which makes diagnostic figures (corner plots, draws, errors, ranks) from `compare_weights.py` output
+
+* `validation_test.py`, which runs SBI++ on the simulated test set with one noisy band, one missing band, or both
+
+* `plot_validation.py`, which makes figures and statistics (P-P plot, photo-z, corner plots) from `validation_test.py` output
+
+* `uncover_test.py`, which runs SBI++ on UNCOVER objects with spectroscopic redshifts, with equal weights and with joint resampling
+
+* `plot_uncover.py`, which makes figures from `uncover_test.py` output
+
 ## Dependency
 
-The [sbi](https://github.com/sbi-dev/sbi) Python package (v0.21.0), although the algorithms implemented in `sbi_pp.py` is not package-specific.
+The [sbi](https://github.com/sbi-dev/sbi) Python package, tested with v0.27.0 (`pip install sbi==0.27.0`). Models trained with sbi v0.21.0 still load; `sbi_pp.load_posterior` converts them. The algorithms in `sbi_pp.py` are not specific to sbi.
+
+## Tests
+
+```
+python -m pytest tests/
+```
 
 ## Citations
 

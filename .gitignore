@@ -3,3 +3,7 @@ __pycache__
 
 data/*
 sbi-logs/
+figs/
+results/
+refs/
+.DS_Store

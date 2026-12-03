@@ -1,15 +1,23 @@
-'''This script illustrates how to train an SBI model,
-and generates a pickle file which is in the same format as the one used in tutorial.ipynb
+'''
+===============================================================================
+sbi_train.py
+trains the maf npe used by sbi_pp.py; fill in the placeholders before running
+===============================================================================
+- reads x_train (parameters) and y_train (fluxes and uncertainties)
+- trains an npe with a masked autoregressive flow
+- saves the state_dict (.pt), which sbi_pp.load_posterior reads, and the training summary (.p)
+
+usage:
+    python sbi_train.py
+===============================================================================
 '''
 import os, sys
 import numpy as np
 import pickle
 # torch
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from sbi import utils as Ut
-from sbi import inference as Inference
+from sbi.inference import NPE
+from sbi.neural_nets import posterior_nn
 
 nhidden = 500 # architecture
 nblocks = 15 # architecture
@@ -25,9 +33,8 @@ x_train, y_train =
 fanpe = # name for the .pt file where the trained model will be saved
 fsumm = # name for the .p file where the training summary will be saved; useful if want to check the convergence, etc.
 
-anpe = Inference.SNPE(
-                      density_estimator=Ut.posterior_nn('maf', hidden_features=nhidden, num_transforms=nblocks),
-                      device=device)
+anpe = NPE(density_estimator=posterior_nn('maf', hidden_features=nhidden, num_transforms=nblocks),
+           device=device)
 # because we append_simulations, training set == prior
 anpe.append_simulations(
     torch.as_tensor(x_train.astype(np.float32), device='cpu'),
