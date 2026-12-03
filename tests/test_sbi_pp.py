@@ -176,6 +176,14 @@ def test_clean_obs_uses_baseline(legacy):
     assert chain.shape == (RUN_PARAMS['np_baseline'], NPARAM) and np.all(np.isfinite(chain))
 
 
+@pytest.mark.parametrize('key, delta', [('mags', 1), ('mags', -1), ('mags_unc', 1)])
+def test_band_count_mismatch_raises(legacy, key, delta):
+    obs = make_obs(legacy)
+    obs[key] = np.resize(obs[key], NBANDS + delta)
+    with pytest.raises(ValueError, match=f'{NBANDS + delta} values.*trained on {NBANDS} bands'):
+        run(legacy, obs)
+
+
 def test_missingband_exact_training_match(legacy):
     obs = make_obs(legacy, offset=0.0)
     obs['mags'][1] = np.nan

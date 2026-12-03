@@ -75,7 +75,9 @@ def upgrade_state_dict(state):
 
 def load_posterior(anpe_fname, x_train, y_train, nhidden, nblocks, device=device):
     '''rebuilds the trained maf npe saved by sbi_train.py and returns its posterior;
-    the prior is a box spanning the training set, as only its bounds are used
+    the prior is a box spanning the training set, as only its bounds are used.
+    naming is the reverse of sbi: x_train holds the parameters (sbi's theta),
+    y_train holds the photometry, mags then uncertainties (sbi's x)
     '''
     theta = torch.as_tensor(x_train, dtype=torch.float32)
     x = torch.as_tensor(y_train, dtype=torch.float32)
@@ -558,6 +560,9 @@ def sbi_pp(obs, run_params, sbi_params):
     y_obs = np.copy(obs['mags'])
     sig_obs = np.copy(obs['mags_unc'])
     nbands = sbi_params['y_train'].shape[1]//2 # total number of bands
+    for key, values in (('mags', y_obs), ('mags_unc', sig_obs)):
+        if len(values) != nbands:
+            raise ValueError(f'obs["{key}"] has {len(values)} values, the model was trained on {nbands} bands')
 
     # decide if we need to deal with missing bands
     missing_mask = ~np.isfinite(y_obs) | ~np.isfinite(sig_obs)
