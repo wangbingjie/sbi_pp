@@ -10,10 +10,9 @@ usage:
     python -m pytest tests/
 ===============================================================================
 '''
-import os, sys
+
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import plot_uncover as pu
 
 

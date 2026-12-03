@@ -1,7 +1,7 @@
 '''
 ===============================================================================
 plot_uncover.py
-photo-z vs spec-z figures and statistics for the uncover run of uncover_test.py
+photo-z vs spec-z figures and statistics for the uncover run of run_uncover.py
 ===============================================================================
 - load_chunks: reads chunk*.npz and concatenates them
 - redshift_stats: returns nmad, outlier fraction (|dz|/(1+z) > 0.15), and bias of median z
@@ -10,7 +10,7 @@ photo-z vs spec-z figures and statistics for the uncover run of uncover_test.py
 - finish: applies the house style and saves to figs/uncover when savefig is true
 
 usage:
-    python plot_uncover.py --runs results/uncover --savefig
+    python experiments/plot_uncover.py --runs results/uncover --savefig
 ===============================================================================
 '''
 import argparse, glob, os

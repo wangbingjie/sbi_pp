@@ -12,7 +12,7 @@ diagnostic figures for the estimator comparison written by compare_weights.py
 - finish: applies the house style and saves to figs/weights when savefig is true
 
 usage:
-    python plot_compare_weights.py --runs results/weights --savefig [--figdir figs/weights]
+    python experiments/plot_compare_weights.py --runs results/weights --savefig [--figdir figs/weights]
 ===============================================================================
 '''
 import argparse, glob, os, re

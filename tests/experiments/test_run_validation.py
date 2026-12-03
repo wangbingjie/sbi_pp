@@ -1,7 +1,7 @@
 '''
 ===============================================================================
-test_validation_test.py
-tests for the helpers in validation_test.py
+test_run_validation.py
+tests for the helpers in run_validation.py
 ===============================================================================
 - test_choose_bands_noisy: one noisy band, no missing band
 - test_choose_bands_missing: one missing band, no noisy band
@@ -15,12 +15,11 @@ usage:
     python -m pytest tests/
 ===============================================================================
 '''
-import os, sys
+
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import sbi_pp
-import validation_test as vt
+import run_validation as vt
 
 
 def test_choose_bands_noisy():

@@ -1,6 +1,6 @@
 r'''
 ===============================================================================
-validation_test.py
+run_validation.py
 runs sbi++ on the simulated test set with one noisy band, one missing band, or both,
 following the validation tests of wang+23 (sec. 4.2)
 ===============================================================================
@@ -22,7 +22,7 @@ sigma_o = inflate * (toy-noise median at its magnitude), inflate = 5 by default.
 of the paper's wording is an interpretation.
 
 usage:
-    python validation_test.py --mode noisy --start 0 --stop 50 --out results/validation/noisy_chunk0
+    python experiments/run_validation.py --mode noisy --start 0 --stop 50 --out results/validation/noisy_chunk0
 ===============================================================================
 '''
 import argparse, contextlib, os, time
@@ -31,7 +31,7 @@ import torch
 from scipy.interpolate import interp1d
 import sbi_pp
 from compare_weights import make_noisy_obs, make_missing_obs
-from uncover_test import fixed_draws
+from run_uncover import fixed_draws
 
 NKEEP = 1000
 RUN_PARAMS = dict(nmc=100, nposterior=50, np_baseline=NKEEP, ini_chi2=5, max_chi2=500, noisy_sig=3,

@@ -19,16 +19,15 @@ usage:
     python -m pytest tests/
 ===============================================================================
 '''
-import os, sys
+import os
 import numpy as np
 import pytest
 import torch
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import compare_weights as cw
 import sbi_pp
 
-DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')
+DATA_DIR = os.path.join(os.path.dirname(__file__), '..', 'data')
 NBANDS = 4
 
 

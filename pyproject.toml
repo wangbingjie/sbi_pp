@@ -1,0 +1,47 @@
+# ===============================================================================
+# pyproject.toml
+# packaging and test configuration for sbi_pp
+# ===============================================================================
+# - installs the single module sbi_pp.py
+# - extras: density (zuko, for joint weighting), experiments (plots and the uncover catalog),
+#   test (pytest)
+# - pytest finds the experiment modules through pythonpath
+#
+# usage:
+#     pip install -e ".[density]"
+#     pip install -e ".[experiments,test]"
+#     python -m pytest
+# ===============================================================================
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sbi_pp"
+version = "0.2.0"
+description = "SBI++: simulation-based inference for photometry with out-of-distribution noise and missing bands"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "torch",
+    "sbi==0.27.0",
+]
+
+[project.optional-dependencies]
+density = ["zuko"]
+experiments = ["zuko", "astropy", "matplotlib", "seaborn", "corner"]
+test = ["pytest"]
+
+[project.urls]
+Paper = "https://ui.adsabs.harvard.edu/abs/2023ApJ...952L..10W"
+
+[tool.setuptools]
+py-modules = ["sbi_pp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "experiments"]

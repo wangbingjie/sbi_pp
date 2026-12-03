@@ -2,35 +2,51 @@
 
 A complete methodology based on simulation-based (likelihood-free) inference that is customized for astronomical applications. Specifically, SBI++ retains the fast inference speed of ~1 sec for objects in the observational training set distribution, and additionally permits parameter inference outside of the trained noise and data at ~1 min per object.
 
-This repository contains the following scripts:
+## Installation
 
-* `sbi_train.py`, which illustrates how to train an SBI model
+```
+git clone https://github.com/wangbingjie/sbi_pp.git
+cd sbi_pp
+pip install -e ".[density]"
+```
 
-* `sbi_pp.py`, which includes all the functions implementing SBI++
+SBI++ uses the [sbi](https://github.com/sbi-dev/sbi) package, tested with v0.27.0. Models trained with sbi v0.21.0 still load; `sbi_pp.load_posterior` converts them. The algorithms in `sbi_pp.py` are not specific to sbi. The `density` extra installs [zuko](https://github.com/probabilists/zuko), which is needed only for the optional joint weighting (`train_mag_density`).
 
-* `tutorial.ipynb`, which is a short tutorial showing the workings of SBI++
+## Data
 
-* `compare_weights.py`, which compares equal-weight and joint-weight Monte Carlo estimators on a validation set
+The trained model, the training and test sets, and the noise model used in Wang et al. (2023) are on Zenodo: [10.5281/zenodo.24783921](https://doi.org/10.5281/zenodo.24783921). Download them into `data/`:
 
-* `plot_compare_weights.py`, which makes diagnostic figures (corner plots, draws, errors, ranks) from `compare_weights.py` output
+```
+data/anpe_i20.pt           trained model (state_dict)
+data/train.i20.npz         training set
+data/test.i20.npz          test set
+data/toy_noise_xy.i20.txt  noise model
+data/anpe_i20.p            training summary (optional; not read by the code)
+```
 
-* `validation_test.py`, which runs SBI++ on the simulated test set with one noisy band, one missing band, or both
+## Contents
 
-* `plot_validation.py`, which makes figures and statistics (P-P plot, photo-z, corner plots) from `validation_test.py` output
+* `sbi_pp.py`: all the functions implementing SBI++
+* `sbi_train.py`: how to train an SBI model
+* `tutorial.ipynb`: a short tutorial showing how SBI++ works
+* `experiments/`: validation runs on the simulated test set and on UNCOVER; see `experiments/README.md`
+* `tests/`: unit tests; they use a small model in `tests/data`, not the Zenodo data
 
-* `uncover_test.py`, which runs SBI++ on UNCOVER objects with spectroscopic redshifts, with equal weights and with joint resampling
+## Changes in v0.2
 
-* `plot_uncover.py`, which makes figures from `uncover_test.py` output
-
-## Dependency
-
-The [sbi](https://github.com/sbi-dev/sbi) Python package, tested with v0.27.0 (`pip install sbi==0.27.0`). Models trained with sbi v0.21.0 still load; `sbi_pp.load_posterior` converts them. The algorithms in `sbi_pp.py` are not specific to sbi.
+* Runs on sbi v0.27.0, and loads models trained with sbi v0.21.0.
+* Posterior draws for the Monte Carlo inputs are made in batches. Each input gets `tmax_per_obj` seconds, and the whole object gets `tmax_all` minutes.
+* Optional joint weighting: with `sbi_params['log_mag_density']`, the Monte Carlo inputs follow p(x* | x_obs) instead of the truncated Gaussian alone. Fits whose resampled pool is too small are flagged `use_res = 0`.
+* Bug fixes in the combined missing and noisy branch, for a single noisy band, for exact neighbor matches, and for timeouts. Every `use_res` flag is an integer.
 
 ## Tests
 
 ```
-python -m pytest tests/
+pip install -e ".[experiments,test]"
+python -m pytest
 ```
+
+The plotting tests need a LaTeX installation, because the figures use `text.usetex`.
 
 ## Citations
 

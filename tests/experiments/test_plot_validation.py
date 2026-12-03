@@ -19,12 +19,11 @@ usage:
     python -m pytest tests/
 ===============================================================================
 '''
-import os, sys
+
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import plot_validation as pv
 
 # band order of the training set: filternames in create_sed_pbeta.py and create_full_h5.ipynb,

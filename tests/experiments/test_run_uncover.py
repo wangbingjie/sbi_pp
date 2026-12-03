@@ -1,7 +1,7 @@
 '''
 ===============================================================================
-test_uncover_test.py
-tests for the catalog conversion in uncover_test.py
+test_run_uncover.py
+tests for the catalog conversion in run_uncover.py
 ===============================================================================
 - test_asinh_mag_matches_pogson_when_bright: bright fluxes give the usual ab magnitude
 - test_asinh_mag_finite_for_negative_flux: negative fluxes give finite magnitudes
@@ -18,8 +18,7 @@ usage:
 import os, subprocess, sys
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-import uncover_test as ut
+import run_uncover as ut
 
 # band order of the training set: filternames in create_sed_pbeta.py and create_full_h5.ipynb,
 # github.com/wangbingjie/sbi_uncover (branch apjl)
@@ -65,7 +64,7 @@ def test_select_spec_sample():
 
 
 def test_catalog_is_required():
-    script = os.path.join(os.path.dirname(ut.__file__), 'uncover_test.py')
+    script = os.path.abspath(ut.__file__)
     out = subprocess.run([sys.executable, script, '--out', 'unused'], capture_output=True, text=True,
                          timeout=60)
     assert out.returncode == 2 and '--catalog' in out.stderr

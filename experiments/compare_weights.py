@@ -24,7 +24,7 @@ p(x*) is a density over the magnitudes only, fit by an unconditional flow on y_t
 - main: reads the model and data, scores every estimator, prints a table, saves per-object results
 
 usage:
-    python compare_weights.py --model data/anpe_i20.pt --train data/train.i20.npz \
+    python experiments/compare_weights.py --model data/anpe_i20.pt --train data/train.i20.npz \
         --test data/test.i20.npz --noise data/toy_noise_xy.i20.txt --mode noisy
 ===============================================================================
 '''

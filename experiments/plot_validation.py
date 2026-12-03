@@ -1,7 +1,7 @@
 r'''
 ===============================================================================
 plot_validation.py
-wang+23-style figures and statistics for the test-set runs of validation_test.py
+wang+23-style figures and statistics for the test-set runs of run_validation.py
 ===============================================================================
 - load_mode: reads {mode}_chunk*.npz and concatenates them
 - paper_stats: returns nmad = 1.48 median|dz|, outlier fraction (|dz| > 0.15), and mbe = mean(dz),
@@ -20,13 +20,13 @@ wang+23-style figures and statistics for the test-set runs of validation_test.py
 - plot_corner: overlays the posteriors of every estimator for one object, all parameters, with the truth
 - finish: applies the house style and saves to figs/validation when savefig is true
 
-the band pivot wavelengths are approximate; the band order is that of the training set (see uncover_test.py).
+the band pivot wavelengths are approximate; the band order is that of the training set (see run_uncover.py).
 THETA_LABELS follows the 18-parameter prospector-beta model of the training set (wang+23, sbi++ sec. 3).
 the order is inferred from the prior ranges in the training set, matched to wang+23 (apj 944, l58, table 1);
 u_min and log gamma_e (the last two) are not in that table and are inferred from their ranges.
 
 usage:
-    python plot_validation.py --runs results/validation --savefig
+    python experiments/plot_validation.py --runs results/validation --savefig
 ===============================================================================
 '''
 import argparse, glob, os

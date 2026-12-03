@@ -67,7 +67,7 @@ usage:
     python -m pytest tests/
 ===============================================================================
 '''
-import importlib, os, sys, threading, time
+import importlib, os, threading, time
 import numpy as np
 import pytest
 import torch
@@ -75,7 +75,6 @@ from scipy import stats
 from sbi.inference import DirectPosterior
 from sbi.utils import BoxUniform
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import sbi_pp
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')

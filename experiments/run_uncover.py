@@ -1,6 +1,6 @@
 r'''
 ===============================================================================
-uncover_test.py
+run_uncover.py
 runs sbi++ with equal weights and with joint resampling on uncover objects with z_spec
 ===============================================================================
 - asinh_mag: converts catalog fluxes (10 njy, zp 28.9) to asinh ab magnitudes with a 35 mag floor,
@@ -15,7 +15,7 @@ the noise-free missing-only branch has no joint option, so objects that are in d
 miss bands are run once and copied to both estimators.
 
 usage:
-    python uncover_test.py --catalog path/to/uncover_catalog.fits --start 0 --stop 100 --out results/uncover/chunk0
+    python experiments/run_uncover.py --catalog path/to/uncover_catalog.fits --start 0 --stop 100 --out results/uncover/chunk0
 ===============================================================================
 '''
 import argparse, os, time
