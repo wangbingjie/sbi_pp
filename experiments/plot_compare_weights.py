@@ -46,6 +46,7 @@ color_dict = {
     'resampled': 'C2',
     'truth': 'k',
     'obs': 'k',
+    'measured': '0.5',
 }
 label_dict = {
     'clean': 'SBI, clean data',
@@ -120,11 +121,15 @@ def plot_sed(posteriors, index, inflate):
             ax.plot(np.full(len(draws_rs), bb + jitter), draws_rs[:, jj], 'o', ms=4.2,
                     color=color_dict['resampled'], alpha=0.7, zorder=10,
                     label=label_dict['resampled'] + ' draws' if jj == 0 else None)
-    ax.errorbar(band, posteriors['mags_obs'][index], yerr=posteriors['uncs_obs'][index], fmt='s',
-                ms=8.5, color='w', mec=color_dict['obs'], mew=0.7, ecolor=color_dict['obs'],
-                capsize=3, lw=1.5, alpha=0.9, zorder=11, label='observed (inflated)')
+    plain = ~np.isin(band, noisy)
+    ax.errorbar(band[plain], posteriors['mags_obs'][index][plain], yerr=posteriors['uncs_obs'][index][plain],
+                fmt='o', ms=5.5, color=color_dict['measured'], mec='none', ecolor=color_dict['measured'],
+                capsize=3, lw=1.5, alpha=0.9, zorder=12, label='measured bands')
+    ax.errorbar(band[noisy], posteriors['mags_obs'][index][noisy], yerr=posteriors['uncs_obs'][index][noisy],
+                fmt='s', ms=8.5, color='w', mec=color_dict['obs'], mew=0.7, ecolor=color_dict['obs'],
+                capsize=3, lw=1.5, alpha=0.9, zorder=11, label='inflated bands')
     ax.plot(band, posteriors['mags_clean'][index], '*', ms=8.5, color=color_dict['truth'],
-            mec='k', mew=0.7, alpha=0.9, zorder=12, label='clean')
+            mec='k', mew=0.7, alpha=0.9, zorder=11, label='clean')
     ax.invert_yaxis()
     ax.set_xlabel('band index', fontsize=LABEL_SZ)
     ax.set_ylabel('magnitude', fontsize=LABEL_SZ)

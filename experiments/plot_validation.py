@@ -3,8 +3,9 @@ r'''
 plot_validation.py
 wang+23-style figures and statistics for the test-set runs of run_validation.py
 ===============================================================================
-- load_mode: reads {mode}_chunk*.npz and concatenates them; mc inputs (saved for the first nsave objects
-  of each chunk) are placed at their object's row, nan elsewhere, and 'saved' marks those rows
+- load_mode: reads {mode}_chunk*.npz and returns them through concat_chunks
+- concat_chunks: concatenates chunk runs; mc inputs (saved for the first nsave objects of each chunk)
+  are placed at their object's row, nan elsewhere, and 'saved' marks those rows
 - paper_stats: returns nmad = 1.48 median|dz|, outlier fraction (|dz| > 0.15), and mbe = mean(dz),
   dz = (z_phot - z_true) / (1 + z_true), as defined in wang+23 (baseline sbi section)
 - delta_med: returns (posterior median - truth) / ((p84 - p16) / 2), per object and parameter
@@ -66,6 +67,7 @@ color_dict = {
     'resampled': 'C2',
     'truth': 'k',
     'obs': 'k',
+    'measured': '0.5',
     'bestfit': 'C0',
     'missing': 'C4',
     'ref': 'k',
@@ -97,18 +99,26 @@ def load_mode(run_dir, mode):
     files = sorted(glob.glob(os.path.join(run_dir, f'{mode}_chunk*.npz')))
     if not files:
         return None
-    runs = [np.load(ff) for ff in files]
-    keys = [kk for kk in runs[0].files if runs[0][kk].ndim > 0]
+    return concat_chunks([np.load(ff) for ff in files])
+
+
+def concat_chunks(runs):
+    # a chunk whose objects were all skipped holds only its index
+    runs = [rr for rr in runs if 'theta' in rr]
+    keys = [kk for kk in runs[0] if np.ndim(runs[0][kk]) > 0 and not kk.startswith('inputs_')]
+    input_keys = sorted({kk for rr in runs for kk in rr if kk.startswith('inputs_')})
     nobj = [len(rr['theta']) for rr in runs]
-    run = {kk: np.concatenate([rr[kk] for rr in runs if kk in rr.files])
-           for kk in keys if not kk.startswith('inputs_')}
+    run = {kk: np.concatenate([rr[kk] for rr in runs if kk in rr]) for kk in keys}
     # mc inputs are saved for the first nsave objects of each chunk; place them at their object's row
-    run['saved'] = np.concatenate([np.arange(nn) < len(rr['inputs_equal']) for nn, rr in zip(nobj, runs)])
-    for kk in [kk for kk in keys if kk.startswith('inputs_')]:
+    nsaved = [max([len(rr[kk]) for kk in input_keys if kk in rr], default=0) for rr in runs]
+    run['saved'] = np.concatenate([np.arange(nn) < ss for nn, ss in zip(nobj, nsaved)])
+    for kk in input_keys:
+        shape = next(rr[kk].shape[1:] for rr in runs if kk in rr)
         parts = []
         for nn, rr in zip(nobj, runs):
-            block = np.full((nn,) + rr[kk].shape[1:], np.nan)
-            block[:len(rr[kk])] = rr[kk]
+            block = np.full((nn,) + shape, np.nan)
+            if kk in rr:
+                block[:len(rr[kk])] = rr[kk]
             parts.append(block)
         run[kk] = np.concatenate(parts)
     return run
@@ -255,13 +265,19 @@ def plot_sed(run, mode, index):
             body.set_alpha(0.7)
             body.set_zorder(4)
         ax.plot([], [], 's', ms=8.5, color=color_dict[kk], alpha=0.7, label=label_dict[kk] + ', mc draws')
-    ax.plot(wave[order], run['bestfit_mags'][index][order], '-', color=color_dict['bestfit'], lw=1.6, alpha=0.9,
-            zorder=7, label='nearest-neighbor best fit (training set)')
+    ax.plot(wave * 1.03, run['bestfit_mags'][index], 'D', ms=5.5, color=color_dict['bestfit'], mec='k', mew=0.7,
+            alpha=0.9, zorder=10, label='nearest-neighbor best fit (training set)')
     ax.plot(wave[order], run['mags_clean'][index][order], '*', ms=8.5, color=color_dict['truth'], mec='k',
             mew=0.7, alpha=0.9, zorder=12, label='unperturbed')
-    ax.errorbar(wave, run['mags_obs'][index], yerr=run['uncs_obs'][index], fmt='o', ms=8.5, color='w',
-                mec=color_dict['obs'], mew=0.7, ecolor=color_dict['obs'], capsize=3, lw=1.5, alpha=0.9,
-                zorder=11, label='observed (perturbed)')
+    plain = np.ones(len(wave), dtype=bool)
+    plain[bad] = False
+    ax.errorbar(wave[plain], run['mags_obs'][index][plain], yerr=run['uncs_obs'][index][plain], fmt='o', ms=5.5,
+                color=color_dict['measured'], mec='none', ecolor=color_dict['measured'], capsize=3, lw=1.5,
+                alpha=0.9, zorder=12, label='measured bands')
+    if noisy >= 0:
+        ax.errorbar(wave[noisy], run['mags_obs'][index][noisy], yerr=run['uncs_obs'][index][noisy], fmt='o',
+                    ms=8.5, color='w', mec=color_dict['obs'], mew=0.7, ecolor=color_dict['obs'], capsize=3,
+                    lw=1.5, alpha=0.9, zorder=11, label='noisy band (perturbed)')
     ax.set_xscale('log')
     ax.set_xticks([0.5, 1, 2, 4])
     ax.set_xticklabels(['0.5', '1', '2', '4'])
