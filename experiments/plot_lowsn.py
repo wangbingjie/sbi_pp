@@ -29,6 +29,7 @@ wang+23-style figures and statistics for the low-s/n band test-set runs of valid
 - print_table: nmad, outlier fraction, mbe, |delta_med|, delta_sigma, use_res and runtime per estimator;
   nan where the clean or missing run is absent
 - finish: applies the house style and saves to figs/lowsn when savefig is true
+- main: loads the runs (merging --extra if given), prints the table, and draws the figures
 
 statistics and band wavelengths come from plot_validation.py. parameter labels follow tutorial.ipynb.
 

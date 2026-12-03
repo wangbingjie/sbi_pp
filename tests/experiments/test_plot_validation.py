@@ -21,6 +21,9 @@ tests for the statistics in plot_validation.py
 - test_concat_chunks_skips_empty_chunk: a chunk whose objects were all skipped (index only) is ignored
 - test_concat_chunks_uses_every_chunks_input_keys: an inputs key missing from some chunks is filled
   with nan there, not dropped and not a KeyError
+- test_concat_chunks_keeps_rows_aligned_when_a_chunk_lacks_a_key: a per-object key missing from one
+  chunk is nan-filled there, so it stays row-aligned with theta; a key only in later chunks is kept
+- test_concat_chunks_without_fitted_objects_raises: every chunk skipped gives a clear error
 - test_sed_truth_star_above_noisy_marker: the small truth star is drawn over the larger noisy-band circle
 
 usage:
@@ -161,3 +164,20 @@ def test_sed_truth_star_above_noisy_marker(monkeypatch):
     noisy = [ll for ll in ax.lines if ll.get_marker() == 'o' and ll.get_markerfacecolor() in ('w', (1, 1, 1, 1))
              and ll.get_markersize() > star.get_markersize() - 1][0]
     assert star.get_zorder() > noisy.get_zorder()
+
+
+def test_concat_chunks_keeps_rows_aligned_when_a_chunk_lacks_a_key():
+    first = fake_chunk(2, 0)
+    second = dict(fake_chunk(2, 2), chain_x=np.ones((2, 3)))
+    run = pv.concat_chunks([first, second])
+    assert run['chain_x'].shape == (4, 3)
+    assert np.all(np.isnan(run['chain_x'][:2])) and np.all(run['chain_x'][2:] == 1)
+    first = dict(fake_chunk(2, 0), chain_x=np.ones((2, 3)))
+    run = pv.concat_chunks([first, fake_chunk(2, 2)])
+    assert run['chain_x'].shape == (4, 3) and np.all(np.isnan(run['chain_x'][2:]))
+
+
+def test_concat_chunks_without_fitted_objects_raises():
+    import pytest
+    with pytest.raises(ValueError, match='no chunk'):
+        pv.concat_chunks([dict(index=np.array([])), dict(index=np.array([]))])

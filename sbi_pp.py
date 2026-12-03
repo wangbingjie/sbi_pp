@@ -19,6 +19,7 @@ sbi++: posteriors from a trained npe for photometry with ood noise or missing ba
 - weighted_draw_inputs: returns a resampler of pool rows by weight (uniform if no weight is valid),
   and whether the ess reaches min_ess
 - lowsn_draw_inputs: returns a resampler weighted by the low-s/n band likelihood, and an ess check
+- finite_number: returns true if a value converts to a finite float
 - gauss_approx_missingband: returns per-band kdes of the missing bands from neighbors; raises when no
   band is observed or given as a low-s/n flux
 - draw_missing_pool: returns copies of the input with missing bands drawn, and their kde log density
@@ -615,6 +616,12 @@ def sbi_baseline(obs, run_params, sbi_params):
 
     return ave_theta, obs, flags
 
+def finite_number(value):
+    try:
+        return bool(np.isfinite(float(value)))
+    except (TypeError, ValueError):
+        return False
+
 def sbi_pp(obs, run_params, sbi_params):
     '''wrapper for sbi++; this should be the only function needed to be called outside this script under normal circumstances
 
@@ -649,12 +656,12 @@ def sbi_pp(obs, run_params, sbi_params):
         if np.ndim(values) != 1 or len(values) != nbands:
             raise ValueError(f'obs["{key}"] has {np.size(values)} values, the model was trained on {nbands} bands')
     lowsn_mask = np.isfinite(lowsn_flux)
-    if np.any(lowsn_mask & ~(lowsn_flux_unc > 0)):
+    if np.any(lowsn_mask & ~(np.isfinite(lowsn_flux_unc) & (lowsn_flux_unc > 0))):
         raise ValueError('every low-s/n flux needs a finite, positive lowsn_flux_unc')
     if np.any(lowsn_mask & np.isfinite(y_obs)):
         raise ValueError('a band has both a magnitude and a low-s/n flux; set its mag to nan')
-    if np.any(lowsn_mask) and 'mag_floor' not in sbi_params:
-        raise ValueError('low-s/n bands need sbi_params["mag_floor"], the asinh magnitude floor')
+    if np.any(lowsn_mask) and not finite_number(sbi_params.get('mag_floor')):
+        raise ValueError('low-s/n bands need sbi_params["mag_floor"], the asinh magnitude floor, as a finite number')
     obs['lowsn_flux'] = lowsn_flux
     obs['lowsn_flux_unc'] = lowsn_flux_unc
     obs['lowsn_mask'] = lowsn_mask

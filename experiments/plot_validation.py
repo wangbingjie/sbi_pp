@@ -4,8 +4,10 @@ plot_validation.py
 wang+23-style figures and statistics for the test-set runs of run_validation.py
 ===============================================================================
 - load_mode: reads {mode}_chunk*.npz and returns them through concat_chunks
-- concat_chunks: concatenates chunk runs; mc inputs (saved for the first nsave objects of each chunk)
-  are placed at their object's row, nan elsewhere, and 'saved' marks those rows
+- nan_padded: returns one key over all chunks, nan where a chunk lacks it or has fewer rows
+- concat_chunks: concatenates chunk runs over every key of every chunk; mc inputs (saved for the first
+  nsave objects of each chunk) are placed at their object's row, nan elsewhere, and 'saved' marks those
+  rows; a key missing from a chunk is nan there; raises if no chunk has fitted objects
 - paper_stats: returns nmad = 1.48 median|dz|, outlier fraction (|dz| > 0.15), and mbe = mean(dz),
   dz = (z_phot - z_true) / (1 + z_true), as defined in wang+23 (baseline sbi section)
 - delta_med: returns (posterior median - truth) / ((p84 - p16) / 2), per object and parameter
@@ -102,25 +104,35 @@ def load_mode(run_dir, mode):
     return concat_chunks([np.load(ff) for ff in files])
 
 
+def nan_padded(runs, nobj, key):
+    # each chunk's rows of key, nan-filled where the chunk lacks the key or has fewer rows
+    shape = next(rr[key].shape[1:] for rr in runs if key in rr)
+    parts = []
+    for nn, rr in zip(nobj, runs):
+        block = np.full((nn,) + shape, np.nan)
+        if key in rr:
+            block[:len(rr[key])] = rr[key]
+        parts.append(block)
+    return np.concatenate(parts)
+
+
 def concat_chunks(runs):
     # a chunk whose objects were all skipped holds only its index
     runs = [rr for rr in runs if 'theta' in rr]
-    keys = [kk for kk in runs[0] if np.ndim(runs[0][kk]) > 0 and not kk.startswith('inputs_')]
-    input_keys = sorted({kk for rr in runs for kk in rr if kk.startswith('inputs_')})
+    if not runs:
+        raise ValueError('no chunk has fitted objects')
+    keys = sorted({kk for rr in runs for kk in rr if np.ndim(rr[kk]) > 0})
+    input_keys = [kk for kk in keys if kk.startswith('inputs_')]
     nobj = [len(rr['theta']) for rr in runs]
-    run = {kk: np.concatenate([rr[kk] for rr in runs if kk in rr]) for kk in keys}
-    # mc inputs are saved for the first nsave objects of each chunk; place them at their object's row
+    run = {}
+    for kk in keys:
+        if kk in input_keys or not all(kk in rr for rr in runs):
+            run[kk] = nan_padded(runs, nobj, kk)
+        else:
+            run[kk] = np.concatenate([rr[kk] for rr in runs])
+    # mc inputs are saved for the first nsave objects of each chunk; nan_padded places them at their object's row
     nsaved = [max([len(rr[kk]) for kk in input_keys if kk in rr], default=0) for rr in runs]
     run['saved'] = np.concatenate([np.arange(nn) < ss for nn, ss in zip(nobj, nsaved)])
-    for kk in input_keys:
-        shape = next(rr[kk].shape[1:] for rr in runs if kk in rr)
-        parts = []
-        for nn, rr in zip(nobj, runs):
-            block = np.full((nn,) + shape, np.nan)
-            if kk in rr:
-                block[:len(rr[kk])] = rr[kk]
-            parts.append(block)
-        run[kk] = np.concatenate(parts)
     return run
 
 

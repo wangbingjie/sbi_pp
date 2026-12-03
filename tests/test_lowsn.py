@@ -8,9 +8,10 @@ tests for low-s/n bands: low s/n fluxes and upper limits, weighted in flux space
   drawn mag maps to the observed flux
 - test_log_lowsn_likelihood_zero_flux_prefers_faint: a non-detection favors fainter mags,
   and the log likelihood sums over low-s/n bands
-- test_lowsn_band_routes_to_lowsn_branch: a low-s/n band is flagged, never marked noisy,
-  and returns a full chain
-- test_lowsn_flux_with_nan_unc_raises: a low-s/n flux without a finite uncertainty is rejected
+- test_lowsn_band_routes_to_lowsn_branch: a low-s/n band is flagged, never marked noisy, weights the
+  draws by its flux likelihood (lowsn_draw_inputs runs), and returns a full chain
+- test_lowsn_flux_with_bad_unc_raises: a low-s/n flux whose uncertainty is nan, inf, zero, or negative
+  is rejected
 - test_lowsn_wrong_length_raises: a low-s/n flux or uncertainty that is a scalar or has the wrong
   number of bands is rejected with the band counts in the message
 - test_lowsn_draws_follow_kde_times_likelihood: drawn mags follow the neighbor kde times the
@@ -26,6 +27,8 @@ tests for low-s/n bands: low s/n fluxes and upper limits, weighted in flux space
 - test_neighbor_search_uses_lowsn_band: neighbors that violate the limit lose kde mass
 - test_lowsn_low_ess_flags_failure: a likelihood that contradicts the neighbors gives use_res=0
 - test_lowsn_and_noisy_runs: low-s/n and noisy bands together return a full chain
+- test_lowsn_missing_and_noisy_runs: a low-s/n band, a missing band, and a noisy band together give a
+  full chain with all three flags set
 - test_joint_and_lowsn_low_ess_fails_both_flags: with joint weighting and a low-s/n band, one
   pool carries both weights, so a low ess fails both use_res_missing and use_res_noisy
 - test_sbi_pp_leaves_caller_obs_unchanged: sbi_pp adds its working keys to the returned obs only,
@@ -34,6 +37,7 @@ tests for low-s/n bands: low s/n fluxes and upper limits, weighted in flux space
   is rejected, not silently treated as a low-s/n flux
 - test_lowsn_lists_are_accepted: low-s/n fluxes given as lists run like arrays
 - test_lowsn_without_mag_floor_raises: low-s/n bands without sbi_params['mag_floor'] are rejected
+- test_lowsn_with_bad_mag_floor_raises: a mag_floor that is none, nan, or not a number is rejected
 - test_lowsn_chi2_matches_hand_value: the flux-space chi^2 equals a hand computation
 - test_lowsn_draw_inputs_weights_and_ess: resampling keeps only likely rows, and the
   min_ess threshold sets the returned ok flag
@@ -169,9 +173,13 @@ def test_log_lowsn_likelihood_zero_flux_prefers_faint():
     np.testing.assert_allclose(loglike, per_band[0] + per_band[1])
 
 
-def test_lowsn_band_routes_to_lowsn_branch(legacy):
+def test_lowsn_band_routes_to_lowsn_branch(legacy, monkeypatch):
+    calls = []
+    weighted = sbi_pp.lowsn_draw_inputs
+    monkeypatch.setattr(sbi_pp, 'lowsn_draw_inputs', lambda *args, **kwargs: calls.append(1) or weighted(*args, **kwargs))
     chain, obs, flags = sbi_pp.sbi_pp(obs=lowsn_obs(legacy), run_params=RUN_PARAMS,
                                       sbi_params=make_sbi_params(legacy))
+    assert calls == [1]
     assert flags['lowsn_data']
     assert not flags['noisy_data']
     np.testing.assert_array_equal(obs['lowsn_mask'], [False, True, False, False])
@@ -179,10 +187,11 @@ def test_lowsn_band_routes_to_lowsn_branch(legacy):
     assert_full_chain(chain)
 
 
-def test_lowsn_flux_with_nan_unc_raises(legacy):
+@pytest.mark.parametrize('bad_unc', [np.nan, np.inf, 0.0, -1e-10])
+def test_lowsn_flux_with_bad_unc_raises(legacy, bad_unc):
     obs = lowsn_obs(legacy)
-    obs['lowsn_flux_unc'][LOWSN_BAND] = np.nan
-    with pytest.raises(ValueError):
+    obs['lowsn_flux_unc'][LOWSN_BAND] = bad_unc
+    with pytest.raises(ValueError, match='finite, positive'):
         sbi_pp.sbi_pp(obs=obs, run_params=RUN_PARAMS, sbi_params=make_sbi_params(legacy))
 
 
@@ -264,12 +273,26 @@ def test_lowsn_and_noisy_runs(legacy):
     assert_full_chain(chain)
 
 
-def test_joint_and_lowsn_low_ess_fails_both_flags(legacy):
+def test_lowsn_missing_and_noisy_runs(legacy):
+    obs = lowsn_obs(legacy)
+    obs['mags'][0], obs['mags_unc'][0] = np.nan, np.nan
+    obs['mags_unc'][2] = NOISY_UNC
+    chain, obs, flags = sbi_pp.sbi_pp(obs=obs, run_params=RUN_PARAMS, sbi_params=make_sbi_params(legacy))
+    assert flags['lowsn_data'] and flags['noisy_data'] and flags['missing_data']
+    np.testing.assert_array_equal(obs['missing_mask'], [True, True, False, False])
+    np.testing.assert_array_equal(obs['lowsn_mask'], [False, True, False, False])
+    assert_full_chain(chain)
+
+
+def test_joint_and_lowsn_low_ess_fails_both_flags(legacy, monkeypatch):
     def one_row_density(mags):
         log_density = np.full(len(mags), -1e6)
         log_density[0] = 0.0
         return log_density
 
+    # the 300-row fixture fails the neighbor kde on its own; a working kde leaves the ess as the only cause
+    kde = stats.gaussian_kde(np.random.normal(26.0, 0.3, 2000))
+    monkeypatch.setattr(sbi_pp, 'gauss_approx_missingband', lambda *args, **kwargs: ([kde], True))
     obs = lowsn_obs(legacy)
     obs['mags_unc'][2] = NOISY_UNC
     sbi_params = dict(make_sbi_params(legacy), log_mag_density=one_row_density)
@@ -308,6 +331,13 @@ def test_lowsn_lists_are_accepted(legacy):
 def test_lowsn_without_mag_floor_raises(legacy):
     sbi_params = make_sbi_params(legacy)
     del sbi_params['mag_floor']
+    with pytest.raises(ValueError, match='mag_floor'):
+        sbi_pp.sbi_pp(obs=lowsn_obs(legacy), run_params=RUN_PARAMS, sbi_params=sbi_params)
+
+
+@pytest.mark.parametrize('bad_floor', [None, np.nan, 'abc'])
+def test_lowsn_with_bad_mag_floor_raises(legacy, bad_floor):
+    sbi_params = dict(make_sbi_params(legacy), mag_floor=bad_floor)
     with pytest.raises(ValueError, match='mag_floor'):
         sbi_pp.sbi_pp(obs=lowsn_obs(legacy), run_params=RUN_PARAMS, sbi_params=sbi_params)
 
