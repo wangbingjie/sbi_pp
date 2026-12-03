@@ -29,7 +29,7 @@ data/anpe_i20.p            training summary (optional; not read by the code)
 * `sbi_pp.py`: all the functions implementing SBI++
 * `sbi_train.py`: how to train an SBI model
 * `tutorial.ipynb`: a short tutorial showing how SBI++ works
-* `experiments/`: validation runs on the simulated test set and on UNCOVER; see `experiments/README.md`
+* `experiments/`: validation runs on the simulated test set; see `experiments/README.md`
 * `tests/`: unit tests; they use a small model in `tests/data`, not the Zenodo data
 
 ## Changes in v0.2

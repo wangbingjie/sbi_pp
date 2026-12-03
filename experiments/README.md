@@ -26,12 +26,3 @@ python experiments/compare_weights.py --model data/anpe_i20.pt --train data/trai
     --test data/test.i20.npz --noise data/toy_noise_xy.i20.txt --mode noisy --out results/weights/inflate5.npz
 python experiments/plot_compare_weights.py --runs results/weights --savefig
 ```
-
-## UNCOVER
-
-`run_uncover.py` runs SBI++ on UNCOVER objects with spectroscopic redshifts, with equal weights and with joint resampling. It needs the UNCOVER photometric catalog, which is not part of this repository.
-
-```
-python experiments/run_uncover.py --catalog path/to/uncover_catalog.fits --start 0 --stop 100 --out results/uncover/chunk0
-python experiments/plot_uncover.py --runs results/uncover --savefig
-```

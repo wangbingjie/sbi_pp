@@ -3,7 +3,7 @@
 # packaging and test configuration for sbi_pp
 # ===============================================================================
 # - installs the single module sbi_pp.py
-# - extras: density (zuko, for joint weighting), experiments (plots and the uncover catalog),
+# - extras: density (zuko, for joint weighting), experiments (validation runs and plots),
 #   test (pytest)
 # - pytest finds the experiment modules through pythonpath
 #
@@ -33,7 +33,7 @@ dependencies = [
 
 [project.optional-dependencies]
 density = ["zuko"]
-experiments = ["zuko", "astropy", "matplotlib", "seaborn", "corner"]
+experiments = ["zuko", "matplotlib", "seaborn", "corner"]
 test = ["pytest"]
 
 [project.urls]

@@ -10,6 +10,10 @@ tests for the helpers in run_validation.py
 - test_recording_mc_inputs: captures the inputs mc_posterior used and restores the original afterwards
 - test_nn_best_fit: returns the training row with the lowest chi^2 over the valid bands
 - test_pad_rows: pads or truncates to a fixed number of rows with nan
+- test_fixed_draws_timeout_keeps_full_width: a timed-out chain (array([nan])) stores as all-nan (nkeep, ntheta)
+- test_fixed_draws_empty_chain_keeps_full_width: an empty chain stores as all-nan (nkeep, ntheta)
+- test_fixed_draws_returns_chain_rows: a good chain returns nkeep of its own rows
+- test_fixed_draws_timeout_stacks_with_normal_chains: failed and good objects stack into one array
 
 usage:
     python -m pytest tests/
@@ -73,3 +77,27 @@ def test_pad_rows():
     np.testing.assert_array_equal(vt.pad_rows(np.ones((2, 3)), 4)[2:], np.full((2, 3), np.nan))
     assert vt.pad_rows(np.ones((5, 3)), 4).shape == (4, 3)
     assert vt.pad_rows(np.empty((0, 3)), 2).shape == (2, 3)
+
+
+def test_fixed_draws_timeout_keeps_full_width():
+    draws = vt.fixed_draws(np.atleast_2d(np.array([np.nan])), 5, 18, np.random.default_rng(0))
+    assert draws.shape == (5, 18) and np.all(np.isnan(draws))
+
+
+def test_fixed_draws_empty_chain_keeps_full_width():
+    draws = vt.fixed_draws(np.empty((0, 18)), 5, 18, np.random.default_rng(0))
+    assert draws.shape == (5, 18) and np.all(np.isnan(draws))
+
+
+def test_fixed_draws_returns_chain_rows():
+    chain = np.arange(30.0).reshape(10, 3)
+    draws = vt.fixed_draws(chain, 4, 3, np.random.default_rng(0))
+    assert draws.shape == (4, 3)
+    assert all(any(np.array_equal(row, cc) for cc in chain) for row in draws)
+
+
+def test_fixed_draws_timeout_stacks_with_normal_chains():
+    rng = np.random.default_rng(0)
+    rows = [vt.fixed_draws(np.atleast_2d(np.array([np.nan])), 5, 18, rng),
+            vt.fixed_draws(np.zeros((10, 18)), 5, 18, rng)]
+    assert np.array(rows).shape == (2, 5, 18)

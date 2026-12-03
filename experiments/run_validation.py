@@ -10,6 +10,8 @@ following the validation tests of wang+23 (sec. 4.2)
 - recording_mc_inputs: context manager that appends the sbi inputs each mc_posterior call used to a list
 - nn_best_fit: returns the training sed with the lowest reduced chi^2 over the valid bands
 - pad_rows: returns an array with exactly n rows, truncated or padded with nan
+- fixed_draws: returns nkeep rows of a chain, for storage; a failed fit (timeout, empty, or non-finite)
+  returns an all-nan (nkeep, ntheta) block, so every object stores the same shape
 - run_object: returns chains, flags, run times, and mc inputs of every estimator for one object
 - main: runs objects [start, stop) of the test set, writes an npz
 
@@ -31,7 +33,6 @@ import torch
 from scipy.interpolate import interp1d
 import sbi_pp
 from compare_weights import make_noisy_obs, make_missing_obs
-from run_uncover import fixed_draws
 
 NKEEP = 1000
 RUN_PARAMS = dict(nmc=100, nposterior=50, np_baseline=NKEEP, ini_chi2=5, max_chi2=500, noisy_sig=3,
@@ -77,6 +78,14 @@ def nn_best_fit(y_train, mags, uncs):
 def pad_rows(arr, nrows):
     arr = np.asarray(arr, dtype=float).reshape(-1, arr.shape[-1])[:nrows]
     return np.vstack([arr, np.full((nrows - len(arr), arr.shape[1]), np.nan)])
+
+
+def fixed_draws(chain, nkeep, ntheta, rng):
+    chain = np.atleast_2d(chain)
+    if chain.shape[1] != ntheta or len(chain) == 0 or not np.all(np.isfinite(chain)):
+        return np.full((nkeep, ntheta), np.nan, dtype=np.float32)
+    rows = rng.choice(len(chain), nkeep, replace=len(chain) < nkeep)
+    return chain[rows].astype(np.float32)
 
 
 def run_object(mags, uncs, mags_bad, uncs_bad, has_noisy, mode, sbi_params, log_mag_density, seed, rng):
