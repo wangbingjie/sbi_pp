@@ -41,6 +41,50 @@ data/anpe_i20.p            training summary (optional; not read by the code)
   * At high inflation, the effective sample size of the default pool (`npool = 10000`) often falls below `min_ess`. Raise `run_params['npool']` (e.g., to 100000) if many fits are flagged `use_res = 0`.
 * Bug fixes in the combined missing and noisy branch, for a single noisy band, for exact neighbor matches, and for timeouts. Every `use_res` flag is an integer.
 
+## Low-S/N bands and upper limits
+
+How to enter a band depends on what the catalog gives for it:
+
+| case | `mags`, `mags_unc` | `lowsn_flux`, `lowsn_flux_unc` |
+|---|---|---|
+| detected band | magnitude and its uncertainty | NaN |
+| low-S/N or undetected band, with a measured flux (forced photometry) | NaN | flux and its 1σ uncertainty, in maggies |
+| undetected band, with only an n-σ upper limit f_lim | NaN | 0 and f_lim/n, in maggies |
+| no data | NaN | NaN |
+
+A band with no data is treated as missing, as before. A band given as a low-S/N flux is imputed from the nearest neighbors in the training set. The draws are then weighted by the Gaussian likelihood of the flux. Any band given in flux needs `sbi_params['mag_floor']`, the asinh magnitude floor of the training set. A band cannot have both a magnitude and a low-S/N flux.
+
+### Measured flux (forced photometry)
+
+SBI++ can also take the measured flux of a low-S/N or undetected band, as given by forced photometry. The flux can be below 1σ or negative.
+
+```python
+lowsn_flux = np.full(nbands, np.nan)
+lowsn_flux_unc = np.full(nbands, np.nan)
+lowsn_flux[jj], lowsn_flux_unc[jj] = flux_jj, flux_unc_jj   # in maggies
+mags[jj], mags_unc[jj] = np.nan, np.nan
+obs = dict(mags=mags, mags_unc=mags_unc, lowsn_flux=lowsn_flux, lowsn_flux_unc=lowsn_flux_unc)
+sbi_params['mag_floor'] = 35.0
+chain, obs, flags = sbi_pp.sbi_pp(obs, run_params, sbi_params)
+```
+
+### Upper limit
+
+An upper limit is entered as a flux of zero with a 1σ uncertainty. For an n-σ upper limit f_lim, the uncertainty is f_lim/n. This follows the common practice in SED fitting (e.g., Prospector). For a 3σ limit of 28.5 AB mag in band `jj`:
+
+```python
+f_lim = 10 ** (-0.4 * 28.5)       # 3-sigma limit in maggies
+lowsn_flux[jj] = 0.0
+lowsn_flux_unc[jj] = f_lim / 3    # 1-sigma
+mags[jj], mags_unc[jj] = np.nan, np.nan
+```
+
+### Notes
+
+Tests of both cases on the simulated test set are in `experiments/README.md`.
+
+If the weighted pool is too small (effective sample size below `min_ess`), the fit is flagged `use_res = 0`. Raise `run_params['npool']` in that case.
+
 ## Tests
 
 ```
