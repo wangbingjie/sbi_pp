@@ -32,6 +32,11 @@ data/anpe_i20.p            training summary (optional; not read by the code)
 * `experiments/`: validation runs on the simulated test set; see `experiments/README.md`
 * `tests/`: unit tests; they use a small model in `tests/data`, not the Zenodo data
 
+## Changes in v0.3
+
+* Low-S/N bands and upper limits: a band can be given in flux instead of magnitude, as a measured flux (e.g., from forced photometry) or as an upper limit. See [Low-S/N bands and upper limits](#low-sn-bands-and-upper-limits).
+* Every input array in `obs` is checked against the number of training bands.
+
 ## Changes in v0.2
 
 * Runs on sbi v0.27.0, and loads models trained with sbi v0.21.0.
