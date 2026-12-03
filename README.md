@@ -37,6 +37,8 @@ data/anpe_i20.p            training summary (optional; not read by the code)
 * Runs on sbi v0.27.0, and loads models trained with sbi v0.21.0.
 * Posterior draws for the Monte Carlo inputs are made in batches. Each input gets `tmax_per_obj` seconds, and the whole object gets `tmax_all` minutes.
 * Optional joint weighting: with `sbi_params['log_mag_density']`, the Monte Carlo inputs follow p(x* | x_obs) instead of the truncated Gaussian alone. Fits whose resampled pool is too small are flagged `use_res = 0`.
+  * Joint weighting is recommended when the observed uncertainties are well above the training noise model, roughly 10 times or more. On the simulated test set, it gives posteriors close to the clean fit. Equal weights give broad or multimodal redshift posteriors, with spurious modes away from the truth.
+  * At high inflation, the effective sample size of the default pool (`npool = 10000`) often falls below `min_ess`. Raise `run_params['npool']` (e.g., to 100000) if many fits are flagged `use_res = 0`.
 * Bug fixes in the combined missing and noisy branch, for a single noisy band, for exact neighbor matches, and for timeouts. Every `use_res` flag is an integer.
 
 ## Tests
