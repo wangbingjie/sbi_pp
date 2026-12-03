@@ -11,11 +11,16 @@ sbi++: posteriors from a trained npe for photometry with ood noise or missing ba
 - draw_posterior_batch: returns posterior draws for many inputs, batched, and which inputs finished
 - mc_posterior: draws the mc inputs and their posteriors in batches, replacing inputs that time out
 - chi2dof: returns the reduced chi^2 of each training sed against the observation
+- asinh_mag_to_maggies: returns maggies for asinh magnitudes with a given floor
+- log_lowsn_likelihood: returns the flux-space gaussian log likelihood of low-s/n bands per row
+- lowsn_chi2: returns the flux-space chi^2 of low-s/n bands per training sed, and their number
 - valid_log_weight: returns log weights with nan and +/-inf set to -inf (zero weight)
 - effective_sample_size: returns (sum w)^2 / sum(w^2) of importance weights; 0 if none is valid
 - weighted_draw_inputs: returns a resampler of pool rows by weight (uniform if no weight is valid),
   and whether the ess reaches min_ess
-- gauss_approx_missingband: returns per-band kdes of the missing bands from neighbors
+- lowsn_draw_inputs: returns a resampler weighted by the low-s/n band likelihood, and an ess check
+- gauss_approx_missingband: returns per-band kdes of the missing bands from neighbors; raises when no
+  band is observed or given as a low-s/n flux
 - draw_missing_pool: returns copies of the input with missing bands drawn, and their kde log density
 - sbi_missingband: returns the mc-averaged posterior for missing bands (ignores log_mag_density)
 - lim_of_noisy_guass: returns the range within which noisy bands are drawn
@@ -30,7 +35,8 @@ sbi++: posteriors from a trained npe for photometry with ood noise or missing ba
 - sbi_missing_and_noisy: returns the mc-averaged posterior for both cases;
   with sbi_params['log_mag_density'], draws follow p(x* | x_obs) (joint weighting)
 - sbi_baseline: returns the standard sbi posterior, ignoring ood noise
-- sbi_pp: validates the observation, picks the branch, returns posterior and flags
+- sbi_pp: validates the observation, picks the branch, returns posterior, a copy of obs with the
+  working keys, and flags
 
 usage:
     hatp_x_y = sbi_pp.load_posterior(anpe_fname, x_train, y_train, nhidden=500, nblocks=15)
@@ -62,7 +68,7 @@ MIN_NEIGHBOR_DIST = 1e-3
 # network draws per rejection round in draw_posterior_batch, summed over inputs
 MAX_DRAWS_PER_ROUND = 100000
 
-# a resampled pool (joint weighting) with a smaller effective sample size is flagged unusable
+# a resampled pool (joint weighting or low-s/n bands) with a smaller effective sample size is flagged unusable
 MIN_ESS = 50
 
 def upgrade_state_dict(state):
@@ -194,6 +200,30 @@ def chi2dof(mags, obsphot, obsphot_unc):
     chi2 = np.nansum(((mags-obsphot)/obsphot_unc)**2, axis=1)
     return chi2 / np.sum(np.isfinite(obsphot))
 
+def asinh_mag_to_maggies(mags, mag_floor):
+    '''inverse of the asinh magnitude (lupton et al. 1999) with softening b = 10^(-0.4 mag_floor);
+    returns maggies, negative where the magnitude lies beyond the floor
+    '''
+    softening = 10 ** (-0.4 * mag_floor)
+    return 2 * softening * np.sinh(-np.asarray(mags) * np.log(10) / 2.5 - np.log(softening))
+
+def log_lowsn_likelihood(mags, flux_obs, flux_unc, mag_floor):
+    '''returns, per row of mags (n, nbands), the gaussian log likelihood in flux of the low-s/n
+    bands (finite flux_obs), summed over those bands; flux_obs and flux_unc are in maggies
+    '''
+    lowsn_idx = np.where(np.isfinite(flux_obs))[0]
+    flux_model = asinh_mag_to_maggies(mags[:, lowsn_idx], mag_floor)
+    return np.sum(stats.norm.logpdf(flux_obs[lowsn_idx], loc=flux_model, scale=flux_unc[lowsn_idx]), axis=1)
+
+def lowsn_chi2(mags, obs, mag_floor):
+    '''returns, per row of mags (n, nbands), the flux-space chi^2 of the low-s/n bands, and their number
+    '''
+    flux_obs = np.where(obs['lowsn_mask'], obs['lowsn_flux'], np.nan)
+    lowsn_idx = np.where(obs['lowsn_mask'])[0]
+    flux_model = asinh_mag_to_maggies(mags[:, lowsn_idx], mag_floor)
+    resid = (flux_model - flux_obs[lowsn_idx]) / obs['lowsn_flux_unc'][lowsn_idx]
+    return np.sum(resid ** 2, axis=1), len(lowsn_idx)
+
 def valid_log_weight(log_weight):
     '''returns log_weight as floats with nan and +/-inf set to -inf, i.e. zero weight;
     an infinite density is a failure of the density model, not a certain draw
@@ -223,10 +253,21 @@ def weighted_draw_inputs(pool, log_weight, run_params):
         log_weight = np.zeros(len(pool))
     return (lambda nn: resample_by_density(pool, log_weight, nn)), bool(ess >= run_params.get('min_ess', MIN_ESS))
 
+def lowsn_draw_inputs(pool, log_weight, obs, sbi_params, run_params):
+    '''adds the low-s/n band likelihood to the pool log weight; returns a resampler draw_inputs(n),
+    and whether the effective sample size reaches run_params['min_ess']
+    '''
+    nbands = pool.shape[1] // 2
+    flux_obs = np.where(obs['lowsn_mask'], obs['lowsn_flux'], np.nan)
+    log_weight = log_weight + log_lowsn_likelihood(pool[:, :nbands], flux_obs, obs['lowsn_flux_unc'],
+                                                      sbi_params['mag_floor'])
+    return weighted_draw_inputs(pool, log_weight, run_params)
+
 def gauss_approx_missingband(obs, run_params, sbi_params, chi2_step=5):
     '''nearest neighbor approximation of missing bands;
     see sec. 4.1.2 for details.
-    returns one kde per missing band, and whether enough neighbors were found
+    returns one kde per missing band, and whether enough neighbors were found;
+    raises ValueError when no band is observed or given as a low-s/n flux
     '''
     y_train = sbi_params['y_train']
 
@@ -237,8 +278,18 @@ def gauss_approx_missingband(obs, run_params, sbi_params, chi2_step=5):
     valid_idx = np.where(~invalid_mask)[0]
     not_valid_idx = np.where(invalid_mask)[0]
 
-    look_in_training = y_train[:,valid_idx]
-    chi2_nei = chi2dof(mags=look_in_training, obsphot=y_obs[valid_idx], obsphot_unc=sig_obs[valid_idx])
+    has_lowsn = bool(np.any(obs.get('lowsn_mask', False)))
+    if len(valid_idx) == 0 and not has_lowsn:
+        raise ValueError('no observed band: every band is missing and none has a low-s/n flux')
+    # reduced chi^2 over the plain bands, plus the flux-space chi^2 of the low-s/n bands
+    chi2_sum, nterms = np.zeros(len(y_train)), len(valid_idx)
+    if len(valid_idx) > 0:
+        chi2_sum += chi2dof(mags=y_train[:, valid_idx], obsphot=y_obs[valid_idx],
+                            obsphot_unc=sig_obs[valid_idx]) * len(valid_idx)
+    if has_lowsn:
+        chi2_cens, ncens = lowsn_chi2(y_train[:, :len(y_obs)], obs, sbi_params['mag_floor'])
+        chi2_sum, nterms = chi2_sum + chi2_cens, nterms + ncens
+    chi2_nei = chi2_sum / nterms
 
     _chi2_thres = run_params['ini_chi2'] * 1
     use_res = True
@@ -309,7 +360,14 @@ def sbi_missingband(obs, run_params, sbi_params):
 
     # draw monte carlo samples from the nearest neighbor approximation;
     # later we average over the monte-carlo posterior samples to attain the final posterior estimation
-    draw_inputs = lambda nn: draw_missing_pool(observed, kdes, not_valid_idx, nbands, nn, sbi_params, run_params)[0]
+    if np.any(obs.get('lowsn_mask', False)):
+        # low-s/n bands: kde draws resampled by their flux-space likelihood
+        pool, _ = draw_missing_pool(observed, kdes, not_valid_idx, nbands,
+                                    run_params.get('npool', 10000), sbi_params, run_params)
+        draw_inputs, ess_ok = lowsn_draw_inputs(pool, np.zeros(len(pool)), obs, sbi_params, run_params)
+        use_res = use_res and ess_ok
+    else:
+        draw_inputs = lambda nn: draw_missing_pool(observed, kdes, not_valid_idx, nbands, nn, sbi_params, run_params)[0]
     ave_theta, all_x, timeout_flag, cnt = mc_posterior(draw_inputs, hatp_x_y, run_params)
     if timeout_flag:
         use_res = False
@@ -464,7 +522,7 @@ def sbi_missing_and_noisy(obs, run_params, sbi_params):
     '''used when observations have missing data and out-of-distribution uncertainties.
     fill in the missing bands first using the nearest neighbor approximation;
     then mc the noisy bands.
-    with sbi_params['log_mag_density'], a resampled pool whose effective sample size
+    with sbi_params['log_mag_density'] or low-s/n bands, a resampled pool whose effective sample size
     is below run_params['min_ess'] (default MIN_ESS) returns use_res = 0
     '''
     if run_params['verbose']:
@@ -489,13 +547,25 @@ def sbi_missing_and_noisy(obs, run_params, sbi_params):
     # joint weighting: the pool proposes missing bands from the kdes and noisy bands from the
     # truncated gaussian; resampling by p(x*) / kde(x_missing) makes draws follow p(x* | x_obs)
     log_mag_density = sbi_params.get('log_mag_density')
-    if log_mag_density is not None:
+    has_lowsn = np.any(obs.get('lowsn_mask', False))
+    if log_mag_density is not None or has_lowsn:
         pool, log_proposal = draw_missing_pool(observed, kdes, not_valid_idx, nbands,
                                                run_params.get('npool', 10000), sbi_params, run_params)
         pool = redraw_noisy_bands(pool, noisy_idx, nbands, loc, scale, lims, sbi_params, run_params)
-        pool_log_weight = log_mag_density(pool[:, :nbands]) - log_proposal
-        draw_inputs, ess_ok = weighted_draw_inputs(pool, pool_log_weight, run_params)
-        use_res_noisy = use_res_noisy and ess_ok
+        if log_mag_density is not None:
+            pool_log_weight = log_mag_density(pool[:, :nbands]) - log_proposal
+        else:
+            pool_log_weight = np.zeros(len(pool))
+        if has_lowsn:
+            # low-s/n bands: the pool is further weighted by their flux-space likelihood
+            draw_inputs, ess_ok = lowsn_draw_inputs(pool, pool_log_weight, obs, sbi_params, run_params)
+        else:
+            draw_inputs, ess_ok = weighted_draw_inputs(pool, pool_log_weight, run_params)
+        # one pool carries both weights: a low ess fails every branch whose weight it includes
+        if log_mag_density is not None:
+            use_res_noisy = use_res_noisy and ess_ok
+        if has_lowsn:
+            use_res_missing = use_res_missing and ess_ok
     else:
         # first, fill in the missing bands; second, deal with ood noise
         draw_inputs = lambda nn: redraw_noisy_bands(
@@ -522,6 +592,7 @@ def sbi_baseline(obs, run_params, sbi_params):
              'use_res_noisy' : 0, # 1 if sbi++ for noisy bands succeeds
              'noisy_data' : False, # true if sbi++ (noisy data) is called
              'missing_data' : False, # true if sbi++ (missing data) is called
+             'lowsn_data' : False, # true if any band is given as a low-s/n flux
              'nsamp_missing' : -99, # number of mc samples drawn
              'nsamp_noisy' : -99, # number of mc samples drawn
             }
@@ -551,21 +622,45 @@ def sbi_pp(obs, run_params, sbi_params):
         - "mags": observed photometry, unit must match the training set
         - "mags_unc": observed uncertainty, unit must match the training set
         a band whose mag or uncertainty is not finite is treated as missing
+      optionally, for upper limits and low s/n fluxes:
+        - "lowsn_flux", "lowsn_flux_unc": per band flux and 1 sigma in maggies, nan for the other bands;
+          a low-s/n band is imputed from neighbors and weighted by its gaussian likelihood in flux;
+          an n-sigma upper limit f_lim can be given as 0 +/- f_lim / n.
+          a low-s/n band must have a nan mag. needs sbi_params["mag_floor"], the asinh magnitude
+          floor of the training set
+      every array has one entry per training band, or ValueError is raised
     run_params: a dictionary at least containing
         - "nmc", "nposterior", "np_baseline", "ini_chi2", "max_chi2", "noisy_sig",
           "tmax_per_obj" (secs per mc input's posterior draws), "tmax_all" (mins per object), "verbose"
         - optionally "npool" (pool size for resampling) and "min_ess" (effective sample size below
-          which a joint-weighted fit is flagged use_res = 0; default MIN_ESS)
+          which a resampled fit, joint weighting or low-s/n, is flagged use_res = 0; default MIN_ESS)
+    returns the posterior draws, a copy of obs with the working keys added (masks, sbi inputs),
+    and the flags; the caller's obs is not changed
     '''
+    obs = dict(obs) # working keys go into the returned copy; the caller's dict is left as given
     y_obs = np.copy(obs['mags'])
     sig_obs = np.copy(obs['mags_unc'])
     nbands = sbi_params['y_train'].shape[1]//2 # total number of bands
-    for key, values in (('mags', y_obs), ('mags_unc', sig_obs)):
-        if len(values) != nbands:
-            raise ValueError(f'obs["{key}"] has {len(values)} values, the model was trained on {nbands} bands')
+    # low-s/n bands carry a flux-space measurement in place of a magnitude
+    lowsn_flux = np.asarray(obs.get('lowsn_flux', np.full(nbands, np.nan)), dtype=float)
+    lowsn_flux_unc = np.asarray(obs.get('lowsn_flux_unc', np.full(nbands, np.nan)), dtype=float)
+    for key, values in (('mags', y_obs), ('mags_unc', sig_obs), ('lowsn_flux', lowsn_flux),
+                        ('lowsn_flux_unc', lowsn_flux_unc)):
+        if np.ndim(values) != 1 or len(values) != nbands:
+            raise ValueError(f'obs["{key}"] has {np.size(values)} values, the model was trained on {nbands} bands')
+    lowsn_mask = np.isfinite(lowsn_flux)
+    if np.any(lowsn_mask & ~(lowsn_flux_unc > 0)):
+        raise ValueError('every low-s/n flux needs a finite, positive lowsn_flux_unc')
+    if np.any(lowsn_mask & np.isfinite(y_obs)):
+        raise ValueError('a band has both a magnitude and a low-s/n flux; set its mag to nan')
+    if np.any(lowsn_mask) and 'mag_floor' not in sbi_params:
+        raise ValueError('low-s/n bands need sbi_params["mag_floor"], the asinh magnitude floor')
+    obs['lowsn_flux'] = lowsn_flux
+    obs['lowsn_flux_unc'] = lowsn_flux_unc
+    obs['lowsn_mask'] = lowsn_mask
 
-    # decide if we need to deal with missing bands
-    missing_mask = ~np.isfinite(y_obs) | ~np.isfinite(sig_obs)
+    # decide if we need to deal with missing bands; low-s/n bands are imputed like missing ones
+    missing_mask = ~np.isfinite(y_obs) | ~np.isfinite(sig_obs) | lowsn_mask
     # decide if we need to deal with noisy bands
     noisy_mask = np.zeros_like(y_obs, dtype=bool)
     for jj in range(nbands):
@@ -588,6 +683,7 @@ def sbi_pp(obs, run_params, sbi_params):
              'use_res_noisy' : 0, # 1 if sbi++ for noisy bands succeeds
              'noisy_data' : bool(np.any(noisy_mask)), # true if sbi++ (noisy data) is called
              'missing_data' : bool(np.any(missing_mask)), # true if sbi++ (missing data) is called
+             'lowsn_data' : bool(np.any(lowsn_mask)), # true if any band is given as a low-s/n flux
              'nsamp_missing' : -99, # number of mc samples drawn
              'nsamp_noisy' : -99, # number of mc samples drawn
             }

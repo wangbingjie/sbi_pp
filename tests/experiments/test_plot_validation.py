@@ -18,6 +18,10 @@ tests for the statistics in plot_validation.py
 - test_overlay_corner_no_finite_chain_returns_none: with no finite chain there is no figure, not a crash
 - test_load_mode_aligns_inputs_with_objects: mc inputs saved for the first nsave objects of each chunk
   sit at their own object's row, nan elsewhere, and only those rows are marked saved
+- test_concat_chunks_skips_empty_chunk: a chunk whose objects were all skipped (index only) is ignored
+- test_concat_chunks_uses_every_chunks_input_keys: an inputs key missing from some chunks is filled
+  with nan there, not dropped and not a KeyError
+- test_sed_truth_star_above_noisy_marker: the small truth star is drawn over the larger noisy-band circle
 
 usage:
     python -m pytest tests/
@@ -120,3 +124,40 @@ def test_load_mode_aligns_inputs_with_objects(tmp_path):
     for row in np.where(run['saved'])[0]:
         assert np.all(run['inputs_equal'][row] == run['theta'][row, 0])
     assert np.all(np.isnan(run['inputs_equal'][~run['saved']]))
+
+
+def fake_chunk(nobj, offset, inputs=None):
+    chunk = dict(index=np.arange(nobj) + offset, theta=np.zeros((nobj, 1)) + offset, chain_equal=np.zeros((nobj, 5, 1)))
+    chunk.update(inputs or {})
+    return chunk
+
+
+def test_concat_chunks_skips_empty_chunk():
+    runs = [fake_chunk(3, 0, {'inputs_equal': np.zeros((2, 4, 6))}), dict(index=np.array([]))]
+    run = pv.concat_chunks(runs)
+    assert len(run['theta']) == 3 and list(run['saved']) == [True, True, False]
+
+
+def test_concat_chunks_uses_every_chunks_input_keys():
+    runs = [fake_chunk(3, 0, {'inputs_equal': np.ones((2, 4, 6))}),
+            fake_chunk(3, 3, {'inputs_equal': np.ones((1, 4, 6)), 'inputs_resampled': np.ones((1, 4, 6))})]
+    run = pv.concat_chunks(runs)
+    assert run['inputs_resampled'].shape == (6, 4, 6)
+    assert np.all(np.isnan(run['inputs_resampled'][:3])) and np.all(run['inputs_resampled'][3] == 1)
+    assert list(run['saved']) == [True, True, False, True, False, False]
+
+
+def test_sed_truth_star_above_noisy_marker(monkeypatch):
+    figs = []
+    monkeypatch.setattr(pv, 'finish', lambda fig, stem: figs.append(fig))
+    nbands = len(pv.WAVE_UM)
+    mags = np.full((1, nbands), 26.0)
+    run = dict(missing_band=np.array([-1]), noisy_band=np.array([2]), mags_clean=mags, mags_obs=mags,
+               uncs_obs=np.full((1, nbands), 0.1), bestfit_mags=mags,
+               inputs_equal=np.full((1, 10, 2 * nbands), 26.0))
+    pv.plot_sed(run, 'noisy', 0)
+    ax = figs[0].axes[0]
+    star = [ll for ll in ax.lines if ll.get_marker() == '*'][0]
+    noisy = [ll for ll in ax.lines if ll.get_marker() == 'o' and ll.get_markerfacecolor() in ('w', (1, 1, 1, 1))
+             and ll.get_markersize() > star.get_markersize() - 1][0]
+    assert star.get_zorder() > noisy.get_zorder()

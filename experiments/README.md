@@ -26,3 +26,32 @@ python experiments/compare_weights.py --model data/anpe_i20.pt --train data/trai
     --test data/test.i20.npz --noise data/toy_noise_xy.i20.txt --mode noisy --out results/weights/inflate5.npz
 python experiments/plot_compare_weights.py --runs results/weights --savefig
 ```
+
+## Low-S/N bands
+
+`validation_lowsn.py` replaces `--nlowsn` random bands of each test-set object with low-S/N fluxes. The S/N is drawn uniformly between 0.5 and 3, per band. Each object is fit five ways:
+
+* `clean`: the unperturbed photometry (the reference);
+* `missing`: the bands dropped;
+* `flux`: the bands as measured fluxes, f ± σ;
+* `limit`: the bands as 1σ upper limits, 0 ± σ;
+* `detect`: the measured flux, or 0 ± σ if it is below 2σ.
+
+```
+python experiments/validation_lowsn.py --nlowsn 3 --start 0 --stop 50 --out results/lowsn_n3/chunk0
+python experiments/plot_lowsn.py --runs results/lowsn_n3 --savefig
+```
+
+`plot_lowsn.py` makes the same figures as `plot_validation.py`, plus the posterior width against S/N and an SED plot per object. It also prints the statistics table.
+
+With three low-S/N bands, the redshift statistics of 149 test-set objects are:
+
+| fit | σ_NMAD | f_out | δ_MBE |
+|---|---|---|---|
+| clean | 0.091 | 0.188 | +0.010 |
+| missing | 0.126 | 0.282 | +0.020 |
+| flux | 0.106 | 0.262 | +0.010 |
+| limit | 0.124 | 0.302 | +0.038 |
+| detect | 0.117 | 0.289 | +0.020 |
+
+With one low-S/N band, the four fits agree closely.
